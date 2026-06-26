@@ -1,0 +1,174 @@
+{
+  "test_suite": "AT1.2_CompareCountries",
+  "timestamp": "2026-03-18T21:48:24.732240",
+  "environment": null,
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "success_rate": 100.0,
+    "total_errors": 0,
+    "total_warnings": 0
+  },
+  "results": [
+    {
+      "test": "positive_single_country",
+      "query": "Show me Germany's values for three metrics: World Happiness score, healthy life expectancy, and Corruption Perceptions Index (CPI). Use the latest available reporting year.",
+      "job_id": "JOB-002255",
+      "validation": {
+        "job_id": "JOB-002255",
+        "status": "completed",
+        "validations": {
+          "status": true,
+          "thinking": {
+            "discovery": true,
+            "tool": true,
+            "sql": true
+          },
+          "sql_present": true,
+          "sql_structure": {
+            "join": true,
+            "where": true,
+            "query_type": "multi_country",
+            "join_optional": false,
+            "where_present": true
+          },
+          "answer": true,
+          "data_structure": {
+            "is_list": true,
+            "row_count": 1,
+            "expected_rows": 1,
+            "column_count": 4
+          }
+        },
+        "errors": [],
+        "warnings": [],
+        "overall_pass": true
+      },
+      "pass": true
+    },
+    {
+      "test": "positive_compare_two",
+      "query": "Compare Germany and France on three metrics: World Happiness score, healthy life expectancy, and Corruption Perceptions Index (CPI). Use the latest available reporting year and return one row per country.",
+      "job_id": "JOB-002256",
+      "validation": {
+        "job_id": "JOB-002256",
+        "status": "completed",
+        "validations": {
+          "status": true,
+          "thinking": {
+            "discovery": true,
+            "tool": true,
+            "sql": true
+          },
+          "sql_present": true,
+          "sql_structure": {
+            "join": true,
+            "where": true,
+            "query_type": "multi_country",
+            "join_optional": false,
+            "where_present": true
+          },
+          "answer": true,
+          "data_structure": {
+            "is_list": true,
+            "row_count": 2,
+            "expected_rows": 2,
+            "column_count": 4
+          }
+        },
+        "errors": [],
+        "warnings": [],
+        "overall_pass": true
+      },
+      "pass": true
+    },
+    {
+      "test": "positive_compare_three",
+      "query": "Compare Germany, France, and Japan on two metrics: World Happiness score and healthy life expectancy. Use the latest available reporting year and return one row per country.",
+      "job_id": "JOB-002257",
+      "validation": {
+        "job_id": "JOB-002257",
+        "status": "completed",
+        "validations": {
+          "status": true,
+          "thinking": {
+            "discovery": true,
+            "tool": true,
+            "sql": true
+          },
+          "sql_present": true,
+          "sql_structure": {
+            "join": false,
+            "where": true,
+            "query_type": "multi_country",
+            "join_optional": true,
+            "where_present": true
+          },
+          "answer": true,
+          "data_structure": {
+            "is_list": true,
+            "row_count": 3,
+            "expected_rows": 3,
+            "column_count": 3
+          }
+        },
+        "errors": [],
+        "warnings": [],
+        "overall_pass": true
+      },
+      "pass": true
+    },
+    {
+      "test": "positive_partial_metrics",
+      "query": "Compare Germany and France on healthy life expectancy only. Use the latest available reporting year and return one row per country.",
+      "job_id": "JOB-002258",
+      "validation": {
+        "job_id": "JOB-002258",
+        "status": "completed",
+        "validations": {
+          "status": true,
+          "thinking": {
+            "discovery": true,
+            "tool": true,
+            "sql": true
+          },
+          "sql_present": true,
+          "sql_structure": {
+            "join": false,
+            "where": true,
+            "query_type": "multi_country",
+            "join_optional": true,
+            "where_present": true
+          },
+          "answer": true,
+          "data_structure": {
+            "is_list": true,
+            "row_count": 2,
+            "expected_rows": 2,
+            "column_count": 2
+          }
+        },
+        "errors": [],
+        "warnings": [],
+        "overall_pass": true
+      },
+      "pass": true
+    },
+    {
+      "test": "negative_nonexistent",
+      "query": "Compare Atlantis and El Dorado on World Happiness score. Use the latest available reporting year.",
+      "job_id": "JOB-002259",
+      "validation": {
+        "overall_pass": true,
+        "errors": []
+      },
+      "pass": true
+    },
+    {
+      "test": "negative_empty",
+      "query": "<empty>",
+      "pass": true
+    }
+  ]
+}

@@ -1,0 +1,3855 @@
+{
+  "components": {
+    "schemas": {
+      "Body_generate_measurement_terms_endpoint_measurement_terms_generate_post": {
+        "properties": {
+          "language": {
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language"
+        ],
+        "title": "Body_generate_measurement_terms_endpoint_measurement_terms_generate_post",
+        "type": "object"
+      },
+      "Body_search_tables_endpoint_search_tables_post": {
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "use_llm_fallback": {
+            "default": false,
+            "title": "Use Llm Fallback",
+            "type": "boolean"
+          },
+          "use_stemming": {
+            "default": true,
+            "title": "Use Stemming",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "Body_search_tables_endpoint_search_tables_post",
+        "type": "object"
+      },
+      "Body_set_field_gaps_field__table_name___field_name__gaps_post": {
+        "properties": {
+          "has_gaps": {
+            "title": "Has Gaps",
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_gaps"
+        ],
+        "title": "Body_set_field_gaps_field__table_name___field_name__gaps_post",
+        "type": "object"
+      },
+      "Body_set_zero_as_missing_config_config_zero_as_missing_post": {
+        "properties": {
+          "min_confidence": {
+            "title": "Min Confidence",
+            "type": "number"
+          }
+        },
+        "required": [
+          "min_confidence"
+        ],
+        "title": "Body_set_zero_as_missing_config_config_zero_as_missing_post",
+        "type": "object"
+      },
+      "Body_test_search_endpoint_test_search_post": {
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "top_k": {
+            "default": 20,
+            "title": "Top K",
+            "type": "integer"
+          },
+          "use_llm_fallback": {
+            "default": false,
+            "title": "Use Llm Fallback",
+            "type": "boolean"
+          },
+          "use_stemming": {
+            "default": true,
+            "title": "Use Stemming",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "Body_test_search_endpoint_test_search_post",
+        "type": "object"
+      },
+      "Body_update_context_context_update_post": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "tables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "title": "Body_update_context_context_update_post",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "QueryRequest": {
+        "properties": {
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "use_history": {
+            "default": true,
+            "title": "Use History",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "QueryRequest",
+        "type": "object"
+      },
+      "ValidateAndRebuildRequest": {
+        "properties": {
+          "max_tables": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 10,
+            "title": "Max Tables"
+          },
+          "tables": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tables"
+          }
+        },
+        "title": "ValidateAndRebuildRequest",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "\n    Natural language SQL query generation and execution with LLM-powered database intelligence.\n    \n    This API provides comprehensive endpoints for:\n    - **Natural Language Queries**: Submit questions in plain English and receive SQL-generated answers\n    - **Job Management**: Asynchronous query execution with job tracking, status monitoring, and result retrieval\n    - **Context Management**: Database schema understanding, context validation, and rebuilding capabilities\n    - **Field Analysis**: Deep analysis of database fields including gap detection and zero-value handling\n    - **Search Operations**: Stem-based search, table discovery, and configuration management\n    - **Database Operations**: Table listing, record management, and metadata inspection\n    - **Administration**: Configuration access, logging, activity monitoring, and system status\n    \n    All endpoints (except `/` and `/health`) require API key authentication via the `X-API-Key` header.\n    \n    **Interactive Documentation**: Available at `/api/docs` (Swagger UI) when accessed through the Web UI.\n    **OpenAPI Specification**: Available at `/openapi.json` in OpenAPI 3.1.0 format.\n    ",
+    "title": "SQL Agent Server API",
+    "version": "1.0RC21"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "description": "Root endpoint - returns server status and basic information.\n\nThis endpoint provides basic server metadata including name, version, operational status,\nand readiness state. It is accessible without authentication and is useful for service\ndiscovery, health monitoring, and load balancer checks. During server startup, it returns\ninitialization progress and status messages.\n\n**Returns:**\n- Server name, version, and status\n- Readiness state (ready/starting)\n- Context loading status\n- Table count\n- LLM provider information\n- Database connection status",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Root"
+      }
+    },
+    "/activity": {
+      "get": {
+        "description": "Get current server activity",
+        "operationId": "get_activity_activity_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Activity"
+      }
+    },
+    "/admin/users": {
+      "get": {
+        "description": "List users (admin only).",
+        "operationId": "admin_list_users_admin_users_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_disabled",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Disabled",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin List Users"
+      },
+      "post": {
+        "description": "Create a user (admin only).",
+        "operationId": "admin_create_user_admin_users_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Create User"
+      }
+    },
+    "/admin/users/{user_id}/api-keys": {
+      "get": {
+        "description": "List API keys for a user (admin only).",
+        "operationId": "admin_list_user_api_keys_admin_users__user_id__api_keys_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin List User Api Keys"
+      },
+      "post": {
+        "description": "Create an API key for a user (admin only). Returns the plain key once.",
+        "operationId": "admin_create_user_api_key_admin_users__user_id__api_keys_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Create User Api Key"
+      }
+    },
+    "/admin/users/{user_id}/disable": {
+      "post": {
+        "description": "Disable a user account (admin only).",
+        "operationId": "admin_disable_user_admin_users__user_id__disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Disable User"
+      }
+    },
+    "/admin/users/{user_id}/enable": {
+      "post": {
+        "description": "Enable a user account (admin only).",
+        "operationId": "admin_enable_user_admin_users__user_id__enable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Enable User"
+      }
+    },
+    "/api/auto_injection_stats": {
+      "get": {
+        "description": "Get statistics on auto-injection of field_details\nShows how often the system automatically provides schemas to the LLM",
+        "operationId": "auto_injection_stats_api_auto_injection_stats_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auto Injection Stats"
+      }
+    },
+    "/config": {
+      "get": {
+        "description": "Get server configuration (with sensitive data masked) - Returns ALL config",
+        "operationId": "get_config_endpoint_config_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Config Endpoint"
+      }
+    },
+    "/config/zero_as_missing": {
+      "get": {
+        "description": "Get zero_as_missing analysis configuration\n\nReturns:\n    Current configuration including min_confidence threshold",
+        "operationId": "get_zero_as_missing_config_config_zero_as_missing_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Zero As Missing Config"
+      },
+      "post": {
+        "description": "Set zero_as_missing analysis configuration\n\nArgs:\n    min_confidence: Minimum confidence (0.0-1.0) for LLM assessments to override heuristics\n    \nReturns:\n    success status",
+        "operationId": "set_zero_as_missing_config_config_zero_as_missing_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_zero_as_missing_config_config_zero_as_missing_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Zero As Missing Config"
+      }
+    },
+    "/context": {
+      "get": {
+        "description": "Get full database context.\n\nReturns the complete database context including all tables with their schemas,\ndescriptions, keywords, and relationships. This provides the full context\nthat the SQL Agent uses for query generation.\n\n**Returns:**\n- Full context dictionary with `table_count`, `tables` (list), `database`, etc.",
+        "operationId": "get_context_context_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Context"
+      }
+    },
+    "/context/build_status": {
+      "get": {
+        "description": "Expose background build progress and skeleton status",
+        "operationId": "get_build_status_context_build_status_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Build Status"
+      }
+    },
+    "/context/collate_from_artefact/{table_name}": {
+      "post": {
+        "description": "Merge saved LLM artefact for a table into context.json without calling the LLM.",
+        "operationId": "collate_from_artefact_context_collate_from_artefact__table_name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Collate From Artefact"
+      }
+    },
+    "/context/database": {
+      "get": {
+        "description": "Get general database context information (metadata, stats, but not individual tables)\n\nReturns:\n    Database-level context including timestamp, dialect, table count, etc",
+        "operationId": "get_database_context_context_database_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Database Context"
+      }
+    },
+    "/context/debug/{table_name}": {
+      "get": {
+        "description": "Debug info for a specific table: cache entry and LLM artefact paths.",
+        "operationId": "debug_table_endpoint_context_debug__table_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Debug Table Endpoint"
+      }
+    },
+    "/context/fill_gaps": {
+      "post": {
+        "description": "Fill gaps in keywords/trigger_words for tables below minimums using LLM.\nThis endpoint identifies tables with insufficient keywords/trigger_words and\nuses the LLM to generate new ones that avoid all forbidden terms (duplicates,\nbanned terms, existing items in other tables).\n\nReturns summary of tables processed and items generated.",
+        "operationId": "fill_gaps_endpoint_context_fill_gaps_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fill Gaps Endpoint"
+      }
+    },
+    "/context/fix_keyword_overlaps/{table_name}": {
+      "post": {
+        "description": "Fix keyword overlaps for a specific table by removing overlaps and generating replacements.\n\nThis endpoint:\n1. Removes keywords that overlap with other table names\n2. Generates replacement keywords using LLM (if needed to maintain minimum 5 keywords)\n3. Saves the updated context\n\nArgs:\n    table_name: Name of table to fix\n\nReturns:\n    Dictionary with fix results including removed/new keywords",
+        "operationId": "fix_keyword_overlaps_for_table_context_fix_keyword_overlaps__table_name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fix Keyword Overlaps For Table"
+      }
+    },
+    "/context/full": {
+      "get": {
+        "description": "Get full context (detailed schema information)",
+        "operationId": "get_full_context_context_full_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Full Context"
+      }
+    },
+    "/context/i18n/build": {
+      "post": {
+        "description": "Build i18n blocks for a single language and persist to context.json.",
+        "operationId": "build_i18n_language_endpoint_context_i18n_build_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Request",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build I18N Language Endpoint"
+      }
+    },
+    "/context/i18n/remove": {
+      "post": {
+        "description": "Remove a language from context tables[].i18n and persist.",
+        "operationId": "remove_i18n_language_endpoint_context_i18n_remove_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Request",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove I18N Language Endpoint"
+      }
+    },
+    "/context/i18n/status": {
+      "get": {
+        "description": "Report supported/prebuilt/built i18n languages and coverage basics.",
+        "operationId": "get_i18n_status_context_i18n_status_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get I18N Status"
+      }
+    },
+    "/context/mark_stale/{table_name}": {
+      "post": {
+        "description": "Mark a table as stale so the builder will rebuild/enrich it automatically.\nSets an old analyzed_at, clears llm_enhanced, and removes enrichment fields.",
+        "operationId": "mark_table_stale_context_mark_stale__table_name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Table Stale"
+      }
+    },
+    "/context/rebuild/{table_name}": {
+      "post": {
+        "description": "Rebuild context for a specific table\n\nArgs:\n    table_name: Name of table to rebuild\n    \nReturns rebuild status and validation results",
+        "operationId": "rebuild_table_context_context_rebuild__table_name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rebuild Table Context"
+      }
+    },
+    "/context/rebuild_database_metadata": {
+      "post": {
+        "description": "Regenerate database-level metadata (description, scope, keywords, themes, use_cases)\nusing all table metadata and LLM enhancement, then regenerate system_context.md.",
+        "operationId": "rebuild_database_metadata_endpoint_context_rebuild_database_metadata_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rebuild Database Metadata Endpoint"
+      }
+    },
+    "/context/rebuild_system_context": {
+      "post": {
+        "description": "Rebuild system_context.md from current context.json\n\nReturns rebuild status and validation results",
+        "operationId": "rebuild_system_context_endpoint_context_rebuild_system_context_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rebuild System Context Endpoint"
+      }
+    },
+    "/context/system_context": {
+      "get": {
+        "description": "Get system_context.md content",
+        "operationId": "get_system_context_context_system_context_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get System Context"
+      }
+    },
+    "/context/table/{table_name}": {
+      "delete": {
+        "description": "Remove a table from context.json\n\nArgs:\n    table_name: Name of table to remove\n    \nReturns:\n    success: bool, message: str",
+        "operationId": "remove_table_from_context_context_table__table_name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Table From Context"
+      },
+      "get": {
+        "description": "Check if a table exists in context.json\n\nArgs:\n    table_name: Name of table to check\n    \nReturns:\n    present: bool, details: dict",
+        "operationId": "check_table_in_context_context_table__table_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Table In Context"
+      }
+    },
+    "/context/table/{table_name}/full": {
+      "get": {
+        "description": "Get full context details for a specific table\n\nArgs:\n    table_name: Name of table to retrieve\n    \nReturns:\n    Full table object from context.json including all fields (description, keywords, trigger_words, schema, etc)",
+        "operationId": "get_table_full_details_context_table__table_name__full_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Table Full Details"
+      }
+    },
+    "/context/test/analysis": {
+      "get": {
+        "description": "Test context build analysis phase\n\nTests:\n- Column relationship analysis\n- Temporal join detection\n- Metadata loading\n\nReturns test results for analysis phase",
+        "operationId": "test_analysis_endpoint_context_test_analysis_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Analysis Endpoint"
+      }
+    },
+    "/context/test/enhancement": {
+      "get": {
+        "description": "Test context build enhancement phase\n\nTests:\n- LLM enhancement availability\n- Deterministic finalisation logic\n- Keyword/trigger word generation\n\nReturns test results for enhancement phase",
+        "operationId": "test_enhancement_endpoint_context_test_enhancement_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Enhancement Endpoint"
+      }
+    },
+    "/context/test/finalisation": {
+      "get": {
+        "description": "Test deterministic finalisation phase\n\nTests:\n- Description generation (>= 50 chars)\n- Keywords generation (>= 5)\n- Trigger words generation (>= 5)\n- Overlap prevention\n\nReturns test results for finalisation phase",
+        "operationId": "test_finalisation_endpoint_context_test_finalisation_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Finalisation Endpoint"
+      }
+    },
+    "/context/test/initialization": {
+      "get": {
+        "description": "Test context build initialization phase\n\nTests:\n- Cache loading\n- TTL validation\n- Schema retrieval\n- Table filtering\n\nReturns test results for initialization phase",
+        "operationId": "test_initialization_endpoint_context_test_initialization_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Initialization Endpoint"
+      }
+    },
+    "/context/test/keyword_resolution": {
+      "get": {
+        "description": "Test keyword resolution phase\n\nTests:\n- Keyword overlap detection\n- Ambiguity resolution\n- Cross-table conflict resolution\n\nReturns test results for keyword resolution phase",
+        "operationId": "test_keyword_resolution_endpoint_context_test_keyword_resolution_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Keyword Resolution Endpoint"
+      }
+    },
+    "/context/test/overlap_prevention": {
+      "get": {
+        "description": "Test keyword overlap prevention using a curated set of known-ambiguous cases.\n\nThis endpoint is intended for regression testing of ambiguity prevention logic\nwithout embedding dataset-specific table names in documentation.\n\nReturns test results showing whether overlaps are prevented.",
+        "operationId": "test_overlap_prevention_endpoint_context_test_overlap_prevention_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Overlap Prevention Endpoint"
+      }
+    },
+    "/context/update": {
+      "post": {
+        "description": "Trigger context rebuild for specific tables, fields, or complete rebuild",
+        "operationId": "update_context_context_update_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "full_update",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Full Update",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "force_validation_failure_stage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Force Validation Failure Stage"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_update_context_context_update_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Context"
+      }
+    },
+    "/context/validate": {
+      "get": {
+        "description": "Validate context.json and system_context.md\n\nReturns validation results with errors, warnings, and info messages",
+        "operationId": "validate_context_endpoint_context_validate_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Context Endpoint"
+      }
+    },
+    "/context/validate-fixes": {
+      "get": {
+        "description": "Validate that the ambiguity resolution and re-fill fixes are working correctly.\n\nThis endpoint checks:\n- Are removed keywords/trigger_words being tracked?\n- Are keywords/trigger_words being re-filled after removal?\n- Are all tables meeting minimum requirements (5+ keywords, 5+ trigger_words)?\n- Are removed items being respected (not re-added)?\n\nCan be called during build to check progress.\n\nReturns:\n    JSON with validation results and detailed status",
+        "operationId": "validate_fixes_endpoint_context_validate_fixes_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Fixes Endpoint"
+      }
+    },
+    "/context/validate/database": {
+      "get": {
+        "description": "Validate database-level fields only\n\nReturns validation results for database-level tests",
+        "operationId": "validate_database_endpoint_context_validate_database_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Database Endpoint"
+      }
+    },
+    "/context/validate/keywords": {
+      "get": {
+        "description": "Validate keyword ambiguities and conflicts only\n\nReturns validation results for keyword-related tests",
+        "operationId": "validate_keywords_endpoint_context_validate_keywords_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Keywords Endpoint"
+      }
+    },
+    "/context/validate/semantic": {
+      "get": {
+        "description": "Validate semantic interpretation metadata only\n\nReturns validation results for semantic interpretation tests",
+        "operationId": "validate_semantic_endpoint_context_validate_semantic_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Semantic Endpoint"
+      }
+    },
+    "/context/validate/system_context": {
+      "get": {
+        "description": "Validate system_context.md format and content only\n\nReturns validation results for system context tests",
+        "operationId": "validate_system_context_endpoint_context_validate_system_context_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate System Context Endpoint"
+      }
+    },
+    "/context/validate/table/{table_name}/field/{field_name}": {
+      "get": {
+        "description": "Validate a specific field in a specific table\n\nArgs:\n    table_name: Name of table\n    field_name: Name of field/column\n    \nReturns validation results for that field",
+        "operationId": "validate_field_endpoint_context_validate_table__table_name__field__field_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field_name",
+            "required": true,
+            "schema": {
+              "title": "Field Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Field Endpoint"
+      }
+    },
+    "/context/validate/test/{test_name}": {
+      "post": {
+        "description": "Run a specific validation test by name\n\nArgs:\n    test_name: Name of test to run (e.g., \"database.dialect\", \"table.keywords\", \"keywords.ambiguity\")\n    \nReturns validation results for that specific test",
+        "operationId": "validate_test_endpoint_context_validate_test__test_name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "test_name",
+            "required": true,
+            "schema": {
+              "title": "Test Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Test Endpoint"
+      }
+    },
+    "/context/validate/{table_name}": {
+      "get": {
+        "description": "Validate a specific table in context.json\n\nArgs:\n    table_name: Name of table to validate\n    \nReturns validation results for that table",
+        "operationId": "validate_table_endpoint_context_validate__table_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Table Endpoint"
+      }
+    },
+    "/context/validate_and_rebuild": {
+      "post": {
+        "description": "Run validation, then rebuild tables that fail quality checks.\nIf 'tables' provided, only consider those; otherwise auto-detect incomplete tables.\nReturns summary and post-rebuild validation results.",
+        "operationId": "validate_and_rebuild_endpoint_context_validate_and_rebuild_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateAndRebuildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate And Rebuild Endpoint"
+      }
+    },
+    "/field/{table_name}/{field_name}/analysis": {
+      "get": {
+        "description": "Get full field analysis including zero_as_missing assessment details\n\nArgs:\n    table_name: Name of the table\n    field_name: Name of the field\n    \nReturns:\n    Full field analysis from deep_analysis",
+        "operationId": "get_field_analysis_field__table_name___field_name__analysis_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field_name",
+            "required": true,
+            "schema": {
+              "title": "Field Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Field Analysis"
+      }
+    },
+    "/field/{table_name}/{field_name}/gaps": {
+      "get": {
+        "description": "Get gap information (has_gaps, zero_as_missing) for a specific field\n\nArgs:\n    table_name: Name of the table\n    field_name: Name of the field\n    \nReturns:\n    Gap information including has_gaps, zero_as_missing, confidence, source, reason",
+        "operationId": "get_field_gaps_field__table_name___field_name__gaps_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field_name",
+            "required": true,
+            "schema": {
+              "title": "Field Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Field Gaps"
+      },
+      "post": {
+        "description": "Set has_gaps for a field via environment variable (for testing)\nThis sets CLOUD_DOG__TABLES__<table>__COLUMNS__<field>__HAS_GAPS\n\nArgs:\n    table_name: Name of the table\n    field_name: Name of the field\n    has_gaps: One of \"null\", \"zero\", \"both\", \"none\"\n    \nReturns:\n    success status and instruction to rebuild context",
+        "operationId": "set_field_gaps_field__table_name___field_name__gaps_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field_name",
+            "required": true,
+            "schema": {
+              "title": "Field Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_field_gaps_field__table_name___field_name__gaps_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Field Gaps"
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Health check endpoint - returns detailed server health status.\n\nProvides comprehensive health information including server readiness, context build progress,\ndatabase connectivity, and LLM availability. During initialization, returns detailed\nprogress information including table and field analysis progress with ETA estimates.\n\n**Returns:**\n- Health status (healthy/starting)\n- Server readiness state\n- Context build progress (if in progress)\n- Database connection status\n- LLM connection status\n- Table count\n- Query status information",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/health/context": {
+      "get": {
+        "description": "Health check for context integrity - detects 0-column tables",
+        "operationId": "health_check_context_health_context_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Health Check Context"
+      }
+    },
+    "/history": {
+      "get": {
+        "description": "Get job history from database",
+        "operationId": "get_history_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get History"
+      }
+    },
+    "/jobs": {
+      "get": {
+        "description": "List all jobs with their status, including both current and historical jobs.\n\nRetrieves a paginated list of jobs from both in-memory job manager and persistent database.\nReturns comprehensive job information including status, question, timestamps, and statistics.\n\n**Parameters:**\n- `limit`: Maximum number of jobs to return (default: 20)\n- `status`: Filter by status (pending, running, completed, failed) - optional\n\n**Returns:**\n- `total_jobs`: Total number of jobs\n- `running`: Number of currently running jobs\n- `pending`: Number of queued jobs\n- `max_concurrent`: Maximum concurrent job limit\n- `jobs`: Array of job objects with status, question, timestamps, and metadata",
+        "operationId": "list_jobs_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Jobs"
+      }
+    },
+    "/jobs/sync": {
+      "post": {
+        "description": "Sync job status from database - mark stale running jobs as failed.\n\nScans the database for jobs that have been running for more than 2 hours and marks\nthem as failed due to timeout. This helps clean up jobs that may have been interrupted\nor stuck. Useful for maintenance and ensuring accurate job status reporting.\n\n**Returns:**\n- `success`: Whether the sync operation succeeded\n- `synced_jobs`: Number of jobs marked as failed\n- `message`: Summary message",
+        "operationId": "sync_jobs_jobs_sync_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Jobs"
+      }
+    },
+    "/jobs/{job_id}": {
+      "delete": {
+        "description": "Delete a job",
+        "operationId": "delete_job_jobs__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Job"
+      },
+      "get": {
+        "description": "Get status and details of a specific job by ID or GUID.\n\nRetrieves comprehensive information about a job including status, question, SQL query\n(if generated), answer (if completed), thinking process, processing time, and request\nmetadata. This is the primary endpoint for checking query progress and retrieving results.\n\n**Parameters:**\n- `job_id`: Job ID or GUID identifier\n\n**Returns:**\n- Job status (pending, running, completed, failed, stopped)\n- Original question\n- Generated SQL query (if available)\n- Answer with results (if completed)\n- Thinking process from LLM\n- Processing time and timestamps\n- Error information (if failed)\n- Request metadata (source, IP, authentication)",
+        "operationId": "get_job_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job"
+      }
+    },
+    "/jobs/{job_id}/cancel": {
+      "post": {
+        "description": "Cancel/stop a running or stuck job",
+        "operationId": "stop_job_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Job"
+      }
+    },
+    "/jobs/{job_id}/rerun": {
+      "post": {
+        "description": "Rerun a job by resubmitting the original question as a new background job.",
+        "operationId": "rerun_job_jobs__job_id__rerun_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rerun Job"
+      }
+    },
+    "/jobs/{job_id}/result": {
+      "get": {
+        "description": "Get job result with on-demand formatting.\n\nRetrieves the completed job's result and formats it according to the requested format.\nThis endpoint allows you to get the same job result in different formats (JSON, Markdown,\nTable, CSV) without re-executing the query. Only works for completed jobs.\n\n**Parameters:**\n- `job_id`: Job ID or GUID identifier\n- `format`: Output format - one of: json, markdown, table, csv (default: json)\n\n**Returns:**\n- Formatted result based on requested format:\n  - `json`: Clean JSON array of objects with column names as keys\n  - `markdown`: Markdown table format\n  - `table`: ASCII table with borders\n  - `csv`: CSV format with headers\n\n**Note:** Job must be in 'completed' status. Use `/jobs/{job_id}` to check status first.",
+        "operationId": "get_job_result_formatted_jobs__job_id__result_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job Result Formatted"
+      }
+    },
+    "/jobs/{job_id}/stop": {
+      "post": {
+        "description": "Cancel/stop a running or stuck job",
+        "operationId": "stop_job_jobs__job_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Job"
+      }
+    },
+    "/logs": {
+      "get": {
+        "description": "Get server logs",
+        "operationId": "get_logs_logs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lines",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Lines",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "default": "api",
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Logs"
+      }
+    },
+    "/logs/clear": {
+      "post": {
+        "description": "Clear server logs (system admin only)",
+        "operationId": "clear_logs_logs_clear_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "default": "api",
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Logs"
+      }
+    },
+    "/measurement_terms/detect_language": {
+      "get": {
+        "description": "Detect language from a query\n\nArgs:\n    query: Query string to detect language from\n    \nReturns:\n    Language detection results including detected language, base language, and term availability",
+        "operationId": "detect_language_endpoint_measurement_terms_detect_language_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": true,
+            "schema": {
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detect Language Endpoint"
+      }
+    },
+    "/measurement_terms/generate": {
+      "post": {
+        "description": "Generate measurement terms for a language using LLM\n\nArgs:\n    language: Language code (e.g., 'fr', 'de', 'es')\n    \nReturns:\n    Generated terms and status",
+        "operationId": "generate_measurement_terms_endpoint_measurement_terms_generate_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_generate_measurement_terms_endpoint_measurement_terms_generate_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Measurement Terms Endpoint"
+      }
+    },
+    "/measurement_terms/get": {
+      "get": {
+        "description": "Get measurement terms for a language\n\nArgs:\n    language: Language code (e.g., 'en', 'fr', 'de'). If not provided, returns all available languages.\n    \nReturns:\n    Measurement terms for the specified language, or all available languages if language is not specified",
+        "operationId": "get_measurement_terms_endpoint_measurement_terms_get_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Language"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Measurement Terms Endpoint"
+      }
+    },
+    "/metadata/validate": {
+      "get": {
+        "description": "Validate metadata table entries for domain mismatches and quality issues.\n\nThis endpoint checks all metadata entries to detect:\n- Domain mismatches (e.g., findex table with fragile states description)\n- Wrong creator/source associations\n- Missing expected domain terms\n\nReturns:\n    JSON with validation results including any issues found",
+        "operationId": "validate_metadata_metadata_validate_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validate Metadata"
+      }
+    },
+    "/query": {
+      "post": {
+        "description": "Execute natural language query against database with asynchronous job tracking.\n\nSubmits a natural language question and returns immediately with a job_id for tracking.\nThe query is processed asynchronously in the background. Use the job_id to check status\nand retrieve results via `/jobs/{job_id}` or `/jobs/{job_id}/result`.\n\n**Request:**\n- `question`: Natural language question about the database\n- `use_history`: Whether to use conversation history (default: true)\n- `format`: Response format preference (json, table, markdown, csv) - applied on result retrieval\n\n**Returns:**\n- `success`: Whether the query was accepted\n- `job_id`: Unique job identifier for tracking\n- `guid`: Alternative GUID identifier\n- `message`: Status message\n\n**Note:** This is an asynchronous endpoint. For synchronous execution, use `/query-sync`.",
+        "operationId": "query_query_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Query"
+      }
+    },
+    "/query-sync": {
+      "post": {
+        "description": "Execute natural language query synchronously and wait for completion.\n\nSubmits a natural language question and blocks until the query is complete, then returns\nthe full result including SQL, answer, and any errors. This endpoint is simpler to use\nbut ties up the connection during processing. Recommended for simple queries or when\nimmediate results are required.\n\n**Request:**\n- `question`: Natural language question about the database\n- `use_history`: Whether to use conversation history (default: true)\n- `format`: Response format preference (json, table, markdown, csv)\n\n**Returns:**\n- `success`: Whether the query succeeded\n- `question`: The original question\n- `answer`: Natural language answer with query results\n- `sql_query`: Generated SQL query\n- `data`: Raw query result data\n- `error`: Error message if query failed\n\n**Note:** For long-running queries, use `/query` with job tracking instead.",
+        "operationId": "query_sync_query_sync_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Query Sync"
+      }
+    },
+    "/search/config": {
+      "get": {
+        "description": "Get current search configuration\n\nReturns:\n    Search configuration including stemming and LLM fallback settings",
+        "operationId": "get_search_config_search_config_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Search Config"
+      }
+    },
+    "/search/stem": {
+      "get": {
+        "description": "Test stemming on a word or phrase\n\nArgs:\n    text: Text to stem\n    language: Language code (en, fr, de, es, etc.) or full name (english, french, etc.)\n    \nReturns:\n    Original text, stemmed words, and language",
+        "operationId": "stem_word_endpoint_search_stem_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "text",
+            "required": true,
+            "schema": {
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "title": "Language",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stem Word Endpoint"
+      }
+    },
+    "/search/tables": {
+      "post": {
+        "description": "Search for tables using stemming and/or LLM fallback\n\nArgs:\n    query: Search query\n    use_stemming: Enable stemming\n    use_llm_fallback: Enable LLM fallback\n    \nReturns:\n    Tables found, method used, execution time",
+        "operationId": "search_tables_endpoint_search_tables_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_search_tables_endpoint_search_tables_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Tables Endpoint"
+      }
+    },
+    "/status": {
+      "get": {
+        "description": "Get detailed server status and query information.\n\nReturns comprehensive server status including job manager statistics, query status,\ncontext information, and status of related servers (MCP, A2A, Web). Provides\nreal-time information about running jobs, pending jobs, and server capabilities.\n\n**Returns:**\n- Server status and readiness\n- Job manager statistics (total, running, pending, completed, failed)\n- Context information (table count, build status)\n- Query status and capabilities\n- Related server statuses (MCP, A2A, Web)\n- Context build progress (if in progress)",
+        "operationId": "status_status_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Status"
+      }
+    },
+    "/stop": {
+      "post": {
+        "description": "Stop a running query by job ID or stop all queries",
+        "operationId": "stop_query_stop_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Query"
+      }
+    },
+    "/tables": {
+      "get": {
+        "description": "List all database tables with record counts and column information",
+        "operationId": "list_tables_tables_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Tables"
+      }
+    },
+    "/tables/{table_name}/records": {
+      "delete": {
+        "description": "Delete records from a table with optional WHERE clause",
+        "operationId": "delete_table_records_tables__table_name__records_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_name",
+            "required": true,
+            "schema": {
+              "title": "Table Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "where_clause",
+            "required": false,
+            "schema": {
+              "title": "Where Clause",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Table Records"
+      }
+    },
+    "/test/column_selection": {
+      "post": {
+        "description": "Test endpoint to measure column selection accuracy.\n\nTests whether LLM selects columns based on name matching (prioritized)\nvs description matching.\n\nRequest body:\n{\n    \"question\": \"Return a time-series for a metric by year for a single entity\",\n    \"expected_column\": \"value\",\n    \"table_name\": \"<table_name>\"\n}",
+        "operationId": "test_column_selection_endpoint_test_column_selection_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Column Selection Endpoint"
+      }
+    },
+    "/test/query_context_search": {
+      "post": {
+        "description": "Test query_database_context tool with various search terms\n\nArgs:\n    request: {\"search_term\": \"example_term\", \"query_type\": \"search_keywords\" | \"table_details\" | \"list_tables\"}\n    \nReturns test results showing which tables/fields were found",
+        "operationId": "test_query_context_search_test_query_context_search_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Request",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Query Context Search"
+      }
+    },
+    "/test/search": {
+      "post": {
+        "description": "Test interface for table search - returns detailed ranked results with score breakdowns\n\nThis endpoint provides comprehensive search results for testing and evaluating\nsearch effectiveness. Returns all matches (up to top_k) with detailed scoring\ninformation.\n\nArgs:\n    query: Search query\n    use_stemming: Enable stemming\n    use_llm_fallback: Enable LLM fallback\n    top_k: Maximum number of results to return (default: 20)\n    \nReturns:\n    Detailed search results including:\n    - All ranked matches with scores\n    - Score breakdown per match (name, description, keywords, etc.)\n    - Search method used\n    - Effectiveness metrics",
+        "operationId": "test_search_endpoint_test_search_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_test_search_endpoint_test_search_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Search Endpoint"
+      }
+    },
+    "/test/validate_sql": {
+      "post": {
+        "description": "Test endpoint for SQL validation (debugging/testing)\n\nValidates SQL against schema and returns detailed validation results",
+        "operationId": "test_validate_sql_test_validate_sql_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "title": "X-Api-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Validate Sql"
+      }
+    }
+  }
+}

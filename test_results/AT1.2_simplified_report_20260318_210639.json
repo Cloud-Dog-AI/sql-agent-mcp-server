@@ -1,0 +1,174 @@
+{
+  "test_suite": "AT1.2_CompareCountries_Simplified",
+  "timestamp": "2026-03-18T21:06:39.185300",
+  "environment": null,
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "success_rate": 100.0,
+    "total_errors": 0,
+    "total_warnings": 0
+  },
+  "results": [
+    {
+      "test": "positive_single_happiness",
+      "query": "What is Germany's happiness score?",
+      "job_id": "JOB-002181",
+      "validation": {
+        "job_id": "JOB-002181",
+        "status": "completed",
+        "validations": {
+          "status": true,
+          "thinking": {
+            "discovery": true,
+            "tool": true,
+            "sql": true
+          },
+          "sql_present": true,
+          "sql_structure": {
+            "select": true,
+            "where": true
+          },
+          "answer": true,
+          "data_structure": {
+            "is_list": true,
+            "row_count": 1,
+            "expected_rows": [
+              1,
+              10
+            ],
+            "column_count": 1
+          }
+        },
+        "errors": [],
+        "warnings": [],
+        "overall_pass": true
+      },
+      "pass": true
+    },
+    {
+      "test": "positive_single_corruption",
+      "query": "Show me France's corruption perception index",
+      "job_id": "JOB-002182",
+      "validation": {
+        "job_id": "JOB-002182",
+        "status": "completed",
+        "validations": {
+          "status": true,
+          "thinking": {
+            "discovery": true,
+            "tool": true,
+            "sql": true
+          },
+          "sql_present": true,
+          "sql_structure": {
+            "select": true,
+            "where": true
+          },
+          "answer": true,
+          "data_structure": {
+            "is_list": true,
+            "row_count": 1,
+            "expected_rows": [
+              1,
+              10
+            ],
+            "column_count": 4
+          }
+        },
+        "errors": [],
+        "warnings": [],
+        "overall_pass": true
+      },
+      "pass": true
+    },
+    {
+      "test": "positive_two_simple",
+      "query": "Which has higher happiness: Germany or France?",
+      "job_id": "JOB-002183",
+      "validation": {
+        "job_id": "JOB-002183",
+        "status": "completed",
+        "validations": {
+          "status": true,
+          "thinking": {
+            "discovery": true,
+            "tool": true,
+            "sql": true
+          },
+          "sql_present": true,
+          "sql_structure": {
+            "select": true,
+            "where": true
+          },
+          "answer": true,
+          "data_structure": {
+            "is_list": true,
+            "row_count": 2,
+            "expected_rows": [
+              1,
+              10
+            ],
+            "column_count": 2
+          }
+        },
+        "errors": [],
+        "warnings": [],
+        "overall_pass": true
+      },
+      "pass": true
+    },
+    {
+      "test": "negative_nonexistent",
+      "query": "What is the happiness score of Atlantis?",
+      "job_id": "JOB-002184",
+      "validation": {
+        "overall_pass": true,
+        "errors": []
+      },
+      "pass": true
+    },
+    {
+      "test": "negative_empty",
+      "query": "<empty>",
+      "pass": true
+    },
+    {
+      "test": "positive_country_list",
+      "query": "List countries with happiness scores above 7",
+      "job_id": "JOB-002185",
+      "validation": {
+        "job_id": "JOB-002185",
+        "status": "completed",
+        "validations": {
+          "status": true,
+          "thinking": {
+            "discovery": true,
+            "tool": true,
+            "sql": true
+          },
+          "sql_present": true,
+          "sql_structure": {
+            "select": true,
+            "where": true
+          },
+          "answer": true,
+          "data_structure": {
+            "is_list": true,
+            "row_count": 9,
+            "expected_rows": [
+              1,
+              50
+            ],
+            "column_count": 2
+          }
+        },
+        "errors": [],
+        "warnings": [],
+        "overall_pass": true
+      },
+      "pass": true
+    }
+  ]
+}

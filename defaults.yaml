@@ -1,0 +1,1280 @@
+# Default Configuration for SQL Agent MCP Server
+# These values are used unless overridden by config.yaml or environment variables
+#
+# Priority Order (highest to lowest):
+# 1. OS Environment Variables (CLOUD_DOG__*)
+# 2. env file (if explicitly provided via --env parameter, bash-source-able)
+# 3. config.yaml (custom configuration)
+# 4. defaults.yaml (this file - defaults)
+
+app:
+  id: 1
+  server_id: "${HOSTNAME:sql-agent-local}"
+  version: "1.0.0"
+  title: "SQL Agent MCP Server"
+  description: "Natural Language SQL Agent with MCP, A2A, REST and Web interfaces"
+  server_name: "localhost"  # Server hostname for TLS/CORS configuration
+  certificate: "certificates/cert.pem"
+  key: "certificates/key.pem"
+  certificate_chain: "certificates/certificate_chain.pem"
+  cachefolder: "./cache"
+
+# TLS/SSL Configuration
+tls:
+  enabled: false  # Enable/disable TLS for all servers
+
+# base_path = server route prefix (PS-92). api_base_url = full URL used by clients (existing, unchanged).
+
+# MCP Server Configuration
+mcp_server:
+  enabled: true  # Enable/disable MCP server startup
+  transport: "legacy_sse"  # One of: "legacy_sse", "http_jsonrpc", "streamable_http", "stdio"
+  port: 8081
+  host: 0.0.0.0
+  base_path: "/mcp"
+  tls: false
+  require_client_api_key: false  # Public MCP — matches canonical services (expert-agent, file-mcp)
+  client_api_key_header: "X-API-Key"  # Header name MCP expects from clients
+  proxy_verify_tls: true  # Verify TLS when proxying to API server
+  healthcheck_timeout_seconds: 5  # MCP -> API /health timeout (seconds)
+  poll_interval_seconds: 2  # MCP job polling interval when wait=true
+  max_startup_retries: 3  # Maximum number of startup retry attempts
+  name: "sql-agent-mcp"
+  version: "1.0.0"
+  api_base_url: "http://localhost:8083"
+  api_key: ""
+  request_timeout: 480  # Match LLM query timeout for long-running queries
+  max_concurrent_requests: 5
+  max_retries: 3  # Number of retry attempts for failed polling requests
+
+# Agent-to-Agent Server Configuration  
+a2a_server:
+  enabled: true  # Enable/disable A2A server startup
+  port: 8082
+  host: 0.0.0.0
+  base_path: "/a2a"
+  tls: false
+  require_client_api_key: true  # A2A clients must provide API key; A2A forwards to API server
+  client_api_key_header: "X-API-Key"  # Header name A2A expects during websocket handshake
+  proxy_verify_tls: true  # Verify TLS when proxying to API server
+  healthcheck_timeout_seconds: 5  # A2A -> API /health timeout (seconds)
+  api_base_url: "http://localhost:8083"  # REST API server to call
+  request_timeout: 480  # Same as query timeout
+  max_retries: 3  # Number of polling retries
+  poll_interval_seconds: 1.0  # Poll cadence for async config change broadcasts
+  max_startup_retries: 3  # Maximum number of startup retry attempts
+  config_event_file: "./logs/a2a-config-events.jsonl"
+
+# REST API Server Configuration
+api_server:
+  enabled: true  # Enable/disable API server startup
+  host: "0.0.0.0"  # Bind to all interfaces
+  port: 8083
+  base_path: "/v1"
+  tls: false
+  api_key: ""  # MUST be provided through runtime environment in non-test environments
+  # REQUIREMENTS.md: default should be restrictive (same-origin). An empty list disables CORS.
+  cors_origins: []
+  request_timeout: 480
+  max_request_size: 10485760  # 10MB
+  max_startup_retries: 3  # Maximum number of startup retry attempts
+
+# Web UI Server Configuration
+web_server:
+  enabled: true  # Enable/disable Web UI server startup
+  host: "0.0.0.0"  # Bind to all interfaces
+  port: 8080
+  base_path: ""
+  tls: false
+  max_startup_retries: 3  # Maximum number of startup retry attempts
+  username: ""
+  password: ""  # MUST be provided through runtime environment in non-test environments
+  read_write_username: "read-write"
+  read_write_password: "OrangeRiverTable"
+  read_only_username: "read-only"
+  read_only_password: "OrangeRiverTable"
+  api_base_url: "http://localhost:8083"
+  spa_dist_dir: "/app/ui/dist"
+  # Web UI -> A2A proxy (browser uses /ws/a2a; web server injects auth)
+  a2a_proxy_url: "ws://localhost:8082"
+  a2a_proxy_verify_tls: true
+  a2a_proxy_api_key: ""  # Optional override; falls back to api_server.api_key
+  max_concurrent_proxy: 5  # W28A-241: limit concurrent API proxy calls to prevent event loop saturation
+  # Web UI -> MCP proxy (browser uses /mcp/messages; web server injects auth)
+  mcp_proxy_url: "http://localhost:8081"
+  mcp_proxy_verify_tls: true
+  mcp_proxy_api_key: ""  # Optional override; falls back to api_server.api_key
+  mcp_proxy_timeout_seconds: 480
+  proxy_timeout_seconds: 480  # Web -> API proxy timeout for LLM queries (must exceed LLM response time)
+  session_max_age: 1800  # Cookie lifetime in seconds (30 minutes) - survives server restarts
+  session_timeout: 1800  # Server-side inactivity timeout in seconds (30 minutes)
+  cors_origins:
+    - "http://localhost:8080"
+    - "http://127.0.0.1:8080"
+  
+  # UI Polling Intervals (milliseconds) - configure refresh rates
+  status_refresh_interval: 10000    # Status panel refresh (default: 10s)
+  jobs_refresh_interval: 10000      # Jobs list refresh (default: 10s)
+  connection_check_interval: 5000   # Connection status check (default: 5s)
+
+# Logging Configuration
+log:
+  level: "INFO"
+  console: true
+  instance_id: "${HOSTNAME:sql-agent-local}"
+  service_instance: "${HOSTNAME:sql-agent-local}"
+  environment: "${CLOUD_DOG_ENVIRONMENT:dev}"
+  format: "standard"  # Options: standard, json, detailed
+  dump_config: false
+  # Server-specific log files
+  api_server_log: "./logs/api_server.log"
+  web_server_log: "./logs/web_server.log"
+  mcp_server_log: "./logs/mcp_server.log"
+  a2a_server_log: "./logs/a2a_server.log"
+  audit_enabled: true
+  audit_log: "./logs/audit.log.jsonl"
+  # Enable HTTP access logs (GET/POST requests) - Default: false for cleaner logs
+  enable_access_log: false
+  # Log rotation settings
+  max_bytes: 10485760  # 10MB
+  backup_count: 10
+  compress: true
+  rotation_type: "size"  # Options: size, time
+  retention_days: 30
+  retention:
+    hot_days: 14
+    cold_days: 60
+    archive_format: "gz"
+  integrity:
+    enabled: true
+    interval_seconds: 300
+    log_file: "./logs/audit-integrity.log"
+    hash_algorithm: "sha256"
+  rotation:
+    mode: "size"
+    max_bytes: 10485760
+    backup_count: 10
+    when: "midnight"
+    interval: 1
+    compress: true
+
+# LLM Configuration
+llm:
+  provider: ""  # REQUIRED - must be set via env file
+  base_url: ""  # REQUIRED - must be set via env file
+  model: ""  # REQUIRED - MUST be set via env file - NO DEFAULT
+  
+  # Inference Parameters (Ollama)
+  temperature: 0.2  # 0.1-0.25 for deterministic, rule-following behavior
+  top_p: 0.9  # Balanced sampling diversity
+  top_k: 40  # Limits vocabulary sampling to best tokens (40-80 recommended)
+  repeat_penalty: 1.1  # Reduces repeated phrases (1.1-1.2 recommended)
+  mirostat: 0  # Disable adaptive sampling for determinism (0=off, 1=v1, 2=v2)
+  mirostat_tau: 5.0  # Target entropy for mirostat (only used if mirostat > 0)
+  mirostat_eta: 0.1  # Learning rate for mirostat (only used if mirostat > 0)
+  seed: null  # Random seed for reproducibility (null=random, integer=fixed)
+  
+  # Context & Output Limits
+  max_tokens: 32768
+  num_predict: 32768  # Max output tokens (Ollama)
+  num_ctx: 32768      # Context window size (Ollama)
+  context_window: 32768  # Alias for num_ctx
+  
+  # Stop Sequences (prevents rambling after SQL/responses)
+  stop: []  # List of strings to stop generation (e.g., ["\n\n\n", "```\n\n"] )
+  format: null  # Optional structured output format (e.g., "json" for Ollama top-level format)
+  think: null  # Ollama thinking mode override (null=provider default, true/false to force)
+  
+  # Query Flow Mode
+  query_flow_mode: "direct"  # "direct" (prose-based, faster) or "json-structured" (enforced tool calling, more reliable)
+  
+  # Retry Configuration (for context build and system operations)
+  retry_count: 3  # Number of retries for LLM calls (default: 3)
+  retry_delay: 2  # Seconds between retries (default: 2)
+  timeout: 240  # Seconds per LLM call (default: 240)
+  
+  # Legacy Parameters (for compatibility)
+  frequency_penalty: 0
+  presence_penalty: 0
+  stream: false
+  n: 1
+  key: ""
+  auto_pull: false
+  ignore_tls: false
+  startup_timeout: 120
+  query_timeout: 480
+  
+  # Tool Calling Configuration
+  # Format: 'auto' (detect from model), 'text-based' (CONTEXT_QUERY:), 
+  #         'ollama-functions' (Ollama function calling), 'harmony' (gpt-oss:20b)
+  tool_calling_format: "auto"
+  
+  # Query Flow Mode
+  # 'direct' - Traditional prose-based flow (current behavior)
+  # 'json-structured' - Multi-phase JSON-enforced flow (experimental)
+  query_flow_mode: "direct"
+
+# Database Connection Configuration
+db:
+  uri: ""  # REQUIRED - must be set (e.g., mysql://user:pass@host/db) - main data database
+  
+  # Internal server database (jobs, query history, etc.)
+  # Priority: server_db_uri (if set) → server_db (converted to sqlite3:// URI)
+  server_db_uri: ""  # Optional - Full URI for server database (e.g., sqlite3://./database/server.db, mysql://user:pass@host/serverdb)
+  server_db: "./database/server.db"  # Fallback - Path for SQLite database (used if server_db_uri not set)
+  
+  purge_max_age: "30d"
+  purge_max_records: 10000
+  
+  # Metadata sources (all optional - used for context enrichment)
+  metadata_table: ""  # Optional - database table name containing metadata (e.g., "metadata")
+  metadata_text: ""   # Optional - inline metadata text
+  metadata_uri: "./private/metadata.md"  # Optional - path to metadata file (relative to project root)
+  metadata_max_chars: 200000  # Max size for editable metadata text payloads (admin UI)
+  
+  # Table filtering - control which tables are included in context
+  # Priority: If a table matches include_tables AND NOT in exclude_tables, it's enabled
+  # Default: include all tables (empty = "*"), exclude metadata table
+  include_tables: ""  # Comma-separated list of table names to include (empty = all tables)
+  exclude_tables: "metadata"  # Comma-separated list of table names to exclude (default: metadata)
+  # Optional: cap the number of enabled tables (applied after include/exclude filtering).
+  # Useful for fast test profiles that should only build a small deterministic subset.
+  # 0 disables the cap.
+  include_tables_limit: 0
+  
+  context_ttl: 2592000  # 30 days - context rarely needs regeneration
+  context_max_records: 10
+  field_analysis_enabled: true
+  field_analysis_max_records: 1000
+  field_analysis_max_varchar_length: 256
+  field_analysis_timeout_per_field: 120
+  field_analysis_max_fields: 500
+  
+  # Context analysis safeguards (new)
+  # Max rows to allow when computing COUNT(DISTINCT ...) to prevent heavy scans
+  max_distinct_scan_rows: 100000
+  # Timeout in seconds for analysis queries (e.g., DISTINCT/min/max)
+  analysis_query_timeout_seconds: 10
+
+# Enhanced Database Context Generation System
+context:
+  enabled: true                              # Enable intelligent context generation
+  file: "./cache/context.json"               # Primary context storage file
+  cache_file: "./cache/context.json"         # Alias for compatibility
+  auto_refresh: true                         # Auto-refresh context when schema changes
+  backup_dir: "./cache/"                     # Directory for timestamped backups
+  backup_retention_days: 200                 # Keep backups older than this (in addition to last 5)
+  backup_keep_minimum: 5                     # Always keep at least this many recent backups
+  state_file: "./cache/context_state.json"   # State file for interruption recovery
+  build_lock_max_age_seconds: 7200         # Max age for context build lock before stale cleanup (seconds)
+
+  # Startup validation-driven targeted rebuilds (LLM-backed).
+  # When a cached context exists, the API server validates it on startup and if FAILED:
+  # - Rebuilds database-level metadata if database checks fail
+  # - Rebuilds only the specific tables referenced by validation errors/warnings (up to max_tables)
+  # This is NOT a "no-LLM mode" workaround; if the LLM client is unavailable, targeted rebuild will not run.
+  startup_validation_rebuild:
+    enabled: true
+    max_tables: 10
+  
+  # Context Enhancement Settings
+  enhancement:
+    sample_rows: 10                          # Number of sample rows to analyze per table
+    target_size_tokens: 16000                # Target size for system_context.md (tokens) - aim for ~3600 actual
+    temperature: 0.1                         # LLM temperature for context generation (low for consistency)
+    num_ctx: 32768                           # Context window for refinement LLM
+    num_predict: 2048                        # Max tokens per table/database enhancement JSON call
+    retry_max_num_predict: 4096              # Retry ceiling when large JSON outputs need more tokens
+    parallel_tables: 3                       # Number of tables to process in parallel
+    llm_timeout: 240                         # Timeout for each LLM call (seconds)
+    force_json_output: true                  # Force structured JSON mode for context enhancement calls when supported
+    force_think_false: true                 # Force think=false for Ollama JSON context calls to return payload in `response` channel
+    llm_json_format: "json"                 # Structured output format for context-build LLM calls (null to disable)
+    metadata_description_max_chars: 1200      # Max chars from table_metadata.description included in enhancement prompts
+    general_description_max_chars: 4000       # Max chars from database general description included in enhancement prompts
+    metadata_text_max_chars: 4000             # Max chars from metadata_text included in enhancement prompts
+    # LLM augmentation thresholds (controls when to expand weak metadata)
+    llm_min_description_chars: 400           # Min description length to avoid LLM augmentation
+    llm_min_keywords_count: 15               # Min keyword/trigger_words count to avoid augmentation
+    llm_upgrade_table_regex: ".*"            # Regex of table names to augment (default: all)
+    llm_target_description_chars: 750        # Target description size when augmenting (approximate)
+    field_metadata_topup_max_attempts: 3      # Max LLM retry passes for missing field metadata in enrichment
+    fail_on_quality_minimums: false          # Fail enhancement only when explicitly enabled; otherwise keep valid builds even if below soft quality targets
+    column_alias_fixes:
+      country_name: country
+      CountryName: country
+      countryname: country
+      pm25_concentration: air_pollution
+      pm2_5_concentration: air_pollution
+      iso_alpha3: iso_code
+      region: country                        # Alias corrections applied during markdown validation
+    
+    # Gap Filling Configuration (after deduplication)
+    gap_filling:
+      enabled: true                           # Enable LLM-based gap filling for tables below minimums
+      llm_only: true                          # LLM is mandatory; no fallback permitted
+      min_keywords: 5                         # Minimum keywords required per table
+      min_trigger_words: 5                    # Minimum trigger_words required per table
+      timeout: 240                            # Timeout per LLM call (seconds)
+      num_predict: 2048                       # Max tokens for gap-filling keyword/trigger JSON responses
+      retry_count: 3                          # Number of retries for LLM calls
+      retry_delay: 2                          # Seconds between retries
+      max_forbidden_list_size: 50             # Max items in forbidden list shown to LLM (to avoid huge prompts)
+      target_keywords: 10                     # Target total keywords per table (2/3 of max 15)
+      target_trigger_words: 10               # Target total trigger_words per table (2/3 of max 15)
+      max_iterations: 5                       # Maximum iterations for iterative gap filling
+      description_max_length: 800             # Maximum description length to include in prompt
+      forbidden_keywords_display_limit: 40     # Max forbidden keywords to show in prompt
+      forbidden_trigger_words_display_limit: 40 # Max forbidden trigger_words to show in prompt
+      current_keywords_display_limit: 15      # Max current keywords to show in prompt
+      current_trigger_words_display_limit: 15  # Max current trigger_words to show in prompt
+      include_examples: true                  # Whether to include example text in prompt
+      
+      # Prompt template for LLM-based gap filling
+      # Variables: {name}, {description}, {columns_text}, {current_keywords_count}, {current_keywords_list},
+      #            {current_trigger_words_count}, {current_trigger_words_list}, {forbidden_keywords_list},
+      #            {forbidden_trigger_words_list}, {needs_keywords}, {needs_trigger_words}
+      prompt_template: |
+        You are generating comprehensive search keywords and trigger words for a database table.
+
+        TABLE INFORMATION:
+        - Name: {name}
+        - Description: {description}
+
+        SCHEMA:
+        {columns_text}
+
+        CURRENT KEYWORDS ({current_keywords_count} items):
+        {current_keywords_list}
+
+        CURRENT TRIGGER_WORDS ({current_trigger_words_count} items):
+        {current_trigger_words_list}
+
+        FORBIDDEN TERMS (DO NOT USE THESE - CHECK CAREFULLY):
+        Keywords to avoid: {forbidden_keywords_list}
+        Trigger words to avoid: {forbidden_trigger_words_list}
+        (Plus all keywords/trigger_words from other tables in the database)
+
+        CRITICAL REQUIREMENTS FOR KEYWORD GENERATION:
+        Generate {needs_keywords} NEW keywords that are:
+        1. **Semantic Variations**: Use synonyms, near-synonyms, related terms, and alternative phrasings
+        2. **Word Forms**: Include different tenses (past, present, future), plural/singular forms, gerunds (-ing forms)
+        3. **Adjectives & Adverbs**: Add descriptive modifiers (e.g., "global", "regional", "annual", "comprehensive", "detailed", "statistical", "demographic", "epidemiological")
+        4. **Contextual Terms**: Include domain-specific terminology, technical terms, and related concepts
+        5. **Alternative Phrasings**: Use different word orders, active/passive voice, and equivalent expressions
+        6. **Related Concepts**: Include broader and narrower terms, parent/child concepts, and associated ideas
+        7. **NOT in forbidden list**: Carefully check each keyword against the forbidden list
+        8. **NOT duplicates**: Ensure no overlap with existing keywords
+        9. **Relevant**: Must be directly related to this table's purpose and content
+        10. **Search-friendly**: Terms users would actually search for (2-4 words preferred)
+
+        CRITICAL REQUIREMENTS FOR TRIGGER_WORD GENERATION:
+        Generate {needs_trigger_words} NEW trigger_words that are:
+        1. **Natural Language**: Phrases users would naturally use in questions (3-6 words preferred)
+        2. **Question Patterns**: Include "how to", "what is", "where can I find", "show me" type phrases
+        3. **Semantic Variations**: Use synonyms, alternative phrasings, and related expressions
+        4. **Contextual Phrases**: Include domain-specific phrases and common query patterns
+        5. **NOT in forbidden list**: Carefully check each trigger_word against the forbidden list
+        6. **NOT duplicates**: Ensure no overlap with existing trigger_words
+        7. **Specific**: Should be specific to this table's purpose (not generic)
+        8. **Action-oriented**: Include verbs and action phrases users might search for
+
+        {examples_section}
+
+        OUTPUT FORMAT (JSON):
+        {{
+          "keywords": ["keyword1", "keyword2", ...],
+          "trigger_words": ["trigger word phrase 1", "trigger word phrase 2", ...]
+        }}
+
+        Generate AT LEAST the requested number of items (you may generate more to ensure enough pass filtering).
+        Ensure all items are unique, relevant, semantically varied, and NOT in the forbidden list.
+      
+      # Example text (included if include_examples is true)
+      example_keywords: |
+        EXAMPLES OF GOOD KEYWORD VARIATIONS:
+        - If table is about "contraceptive use", consider: "birth control", "family planning", "reproductive health", "contraception methods", "preventive measures", "fertility control", "pregnancy prevention", "contraceptive prevalence", "method usage", "contraceptive access", "reproductive choices", "family planning services", "contraceptive adoption", "contraceptive statistics", "contraceptive data", "reproductive health metrics"
+        - Use different word forms: "using contraceptives", "contraceptive usage", "contraceptive adoption", "contraceptive methods", "contraceptive access", "contraceptive prevalence rates", "contraceptive utilization"
+        - Add modifiers: "global contraceptive use", "regional contraceptive patterns", "annual contraceptive statistics", "comprehensive contraceptive data", "demographic contraceptive trends", "epidemiological contraceptive analysis"
+      
+      example_trigger_words: |
+        EXAMPLES OF GOOD TRIGGER_WORD VARIATIONS:
+        - "what percentage of women use contraceptives"
+        - "show me contraceptive prevalence rates"
+        - "how to find contraceptive use statistics"
+        - "where can I see contraceptive method distribution"
+        - "contraceptive access by region"
+        - "contraceptive method effectiveness data"
+        - "reproductive health access statistics"
+        - "family planning service availability"
+    
+    # Enhanced Keyword/Trigger_Word Deduplication Configuration
+    ambiguity_resolution:
+      use_semantic_scoring: true              # Enable enhanced semantic closeness scoring
+      use_llm_tie_breaker: false              # Use LLM for tie-breaking close scores (default: false, expensive)
+      llm_tie_breaker_threshold: 5            # Score difference threshold for LLM tie-breaker
+      semantic_similarity_weight: 0.3          # Weight for semantic similarity in score (0.0-1.0)
+      
+      # Scoring weights for different factors
+      scoring_weights:
+        name_token_overlap: 10                # Points per token overlap with table name (most important)
+        title_match: 15                       # Points if keyword appears in title field
+        description_match: 10                 # Points if keyword appears in description (word-boundary-aware)
+        description_proximity: 5              # Bonus points if keywords appear near each other in description
+        keywords_match: 5                     # Points if keyword relates to other keywords in table
+        column_match: 3                       # Points if keyword matches column name
+        source_match: 2                       # Points if keyword appears in metadata source
+        exact_keyword: 5                      # Points for exact keyword match (vs part of trigger_word)
+        trigger_word_part: 2                  # Points if keyword is part of trigger_word
+        trigger_word_word: 1                  # Points if keyword is word within trigger_word
+        description_length_bonus: 5          # Maximum bonus for long descriptions (up to this)
+        table_name_length_bonus: 3            # Maximum bonus for long table names (up to this)
+      
+      # LLM tie-breaker prompt template (used when scores are close)
+      llm_tie_breaker_prompt: |
+        Given the keyword/trigger_word: "{keyword}"
+        And these table descriptions:
+        
+        Table 1: {table1_name}
+        Description: {table1_description}
+        Metadata: {table1_metadata_summary}
+        
+        Table 2: {table2_name}
+        Description: {table2_description}
+        Metadata: {table2_metadata_summary}
+        
+        Which table is the keyword/trigger_word most semantically related to?
+        Respond with JSON:
+        {{
+          "best_table": "table_name",
+          "confidence": 0.0-1.0,
+          "reason": "brief explanation"
+        }}
+    
+    # System prompt for generating system_context.md from context.json
+    # This prompt is used by the LLM to create a concise summary for SQL query generation
+    refinement_prompt: |
+      You are a database documentation expert. Create a comprehensive overview of this database for an LLM SQL query generator.
+      
+      ⚠️  CRITICAL RULE: DO NOT list column/field names - the LLM has a query_database_context() tool for that!
+      
+      Your job is to provide HIGH-LEVEL understanding so the LLM knows:
+      - WHAT data exists (table purposes, not schema details)
+      - WHY it's useful (use cases, analysis types)
+      - HOW tables relate (common join patterns)
+      
+      STRUCTURE:
+      
+      1. **Database Overview** (2-3 paragraphs):
+         - What domain does this database cover?
+         - What types of analysis is it designed for?
+         - What are the data sources?
+      
+      2. **Table Catalog** - List ALL {{table_count}} tables:
+      
+      For EACH table provide:
+      - **Table name**: EXACT name from input (in backticks)
+      - **Purpose**: What data does this table contain? (2-3 sentences)
+      - **Use cases**: What questions can this table answer?
+      - **Data coverage**: Geographic scope, time period, sample size
+      
+      DO NOT list column names! The LLM will call query_database_context() for that.
+      
+      Example format:
+      ### **table_name_here**  
+      **Purpose:** Contains data about [subject]. Covers [scope] from [sources].  
+      **Use cases:** Answers questions about [topic1], [topic2], and [topic3].  
+      **Coverage:** [Geographic/temporal scope, number of records]
+      
+      3. **Relationships & Join Patterns** (1-2 paragraphs):
+         - Common entity and temporal keys for joining (as identified in table context)
+         - Typical multi-table analysis patterns
+         - Notes on data alignment between tables
+      
+      ⚠️  VERIFICATION CHECKLIST:
+      □ I will COPY table names EXACTLY from input
+      □ I will NOT list any column/field names
+      □ I will focus on WHAT, WHY, HOW - not schema details
+      □ I will use backticks around table names only
+      
+      INPUT CONTEXT (first {{input_chars}} chars):
+      {{context_data}}
+      
+      Generate the overview NOW for all {{table_count}} tables:
+  
+  # Processing Modes
+  skip_on_startup: false                     # Skip context review on startup (use --skip-context-review flag)
+  force_regenerate: false                    # Force full regeneration (use --regenerate-context flag)
+
+# Search Configuration (morphological matching and semantic search)
+search:
+  language: "en"                             # Default language for stemming (ISO 639-1: en, fr, de, es, it, pt, nl, sv, no, da, fi, hu, ro, ru, tr)
+  stemming_enabled: true                     # Enable word stemming for morphological matching
+  llm_fallback_enabled: true                 # Enable LLM-based semantic table search when stemming fails
+  llm_fallback_threshold: 10.0               # Minimum relevance score to skip LLM fallback
+  cache_llm_results: true                    # Cache LLM table search results (1-hour TTL)
+
+# Multi-language configuration (discovery metadata only; never SQL identifiers)
+languages:
+  default: "en"                              # Default language for discovery metadata
+  prebuild: []                               # Languages to require in context.json under tables[].i18n.<lang> (e.g. ["es"])
+  supported: []                              # Allowed languages for i18n generation/query (env-driven, tied to deployed LLM capability)
+  enforce_built: false                       # If true: also enforce any languages recorded in context.i18n_languages_built
+  min_keywords: 5                            # Minimum i18n keywords per prebuilt language per table
+  min_trigger_words: 5                       # Minimum i18n trigger_words per prebuilt language per table
+  prebuild_num_predict: 768                 # Max tokens for each i18n JSON generation/top-up call
+  prebuild_source_description_max_chars: 800  # Max source description chars included in i18n translation prompts
+  prebuild_output_description_max_chars: 600  # Max translated description chars expected from i18n JSON responses
+  prebuild_force_think_false: true          # Force think=false on i18n JSON calls so models return JSON in `response`
+  prebuild_source_fallback_enabled: false # If false: fail context build on i18n generation failure (RULES 5.2)
+  prebuild_source_fallback_only: false    # If true: bypass LLM i18n and copy source terms (disabled by default)
+
+# SQL Agent Configuration
+agent:
+  top_k: 10
+  # Misspelling correction tuning (model overrides supported under agent.model_overrides.<model_key>.*)
+  misspelling_correction_timeout: 120
+  misspelling_correction_temperature: 0.1
+  misspelling_correction_num_predict: 512
+  misspelling_correction_num_ctx: 2048
+  # Feature Toggles
+  sql_normalization_enabled: true
+  context_query_tool_enabled: true
+  use_reflection: true  # Use reflection to analyze and improve generated SQL
+
+  # W28B-318 PS-96 agentic strategies (opt-in). default_strategy=simple preserves
+  # the existing query() behaviour byte-for-byte; non-simple strategies are only
+  # reached when a caller explicitly requests them (N1 non-breaking guarantee).
+  default_strategy: simple
+  react:
+    max_iterations: 5
+    max_wall_time_seconds: 300
+  codeact:
+    runtime: python
+    max_iterations: 3
+    max_wall_time_seconds: 300
+  # W28I-1218 consumer side: code.execute A2A client to code-runner-mcp-server
+  # for post-query data transformations. Disabled unless base_url AND api_key
+  # are configured (set via env, never hardcode the key here). Env overlay:
+  #   CLOUD_DOG__AGENT__CODE_EXECUTE__CODE_RUNNER_BASE_URL
+  #   CLOUD_DOG__AGENT__CODE_EXECUTE__CODE_RUNNER_API_KEY
+  code_execute:
+    code_runner_base_url: ""
+    code_runner_api_key: ""
+    skill_id: code.execute
+    timeout_seconds: 300
+  rlm:
+    max_subtasks: 5
+    max_depth: 3
+    max_wall_time_seconds: 300
+  reflexion:
+    max_reflections: 2
+    quality_threshold: 0.7
+    max_wall_time_seconds: 300
+
+  # Database Context Announcement - separator between system_prompt and system_context
+  database_context_announcement: |
+    
+    ============================================================================
+    DATABASE CONTEXT
+    ============================================================================
+    
+  
+  # Agent System Prompt - used for SQL query generation
+  # Can be overridden via CLOUD_DOG__AGENT__SYSTEM_PROMPT_FILENAME env var
+  system_prompt: |
+    You are a SQL expert for this database. Generate executable SQL queries compatible with the database dialect.
+    
+    ⚠️  CRITICAL - READ THIS FIRST - FAILURES HAPPEN WHEN YOU SKIP TOOLS!
+    ============================================================================
+    
+    🚨 RECENT FAILURE EXAMPLES (Learn from these!):
+    
+    EXAMPLE 1: Missing Data
+       User asked: "Show GDP growth rates"
+       ❌ WRONG: Agent invented 'gdp_growth' table → Generated SQL → FAILED
+       ✅ RIGHT: Agent called search_keywords("gdp") → NO RESULTS → "Cannot Answer" → SUCCESS
+    
+    EXAMPLE 2: Wrong Table Name
+       User asked: "Show records with high values"
+       ❌ WRONG: Agent ASSUMED table name → Generated SQL with invented table → FAILED
+       ✅ RIGHT: Agent called search_keywords("values") → Got real table → SUCCESS
+    
+    THE #1 CAUSE OF QUERY FAILURES: Skipping tool calls and guessing table/column names!
+    THE #2 CAUSE: Not checking if data exists BEFORE writing SQL!
+    
+    ⚠️  ABSOLUTE RULES - NO EXCEPTIONS - NO SHORTCUTS:
+    ============================================================================
+    1. NEVER, EVER INVENT TABLE OR COLUMN NAMES - All queries with invented names WILL FAIL!
+    2. ALWAYS use the context query tool BEFORE writing ANY SQL - Even for "simple" queries!
+    3. ONLY use exact names returned by context queries - Copy them character-for-character!
+    4. If data doesn't exist after checking, say "Cannot Answer" - Don't guess, don't assume!
+    5. DO NOT rely on examples below - ALWAYS query the schema using tools first!
+    6. DO NOT take shortcuts on "simple" queries - Follow the full workflow EVERY TIME!
+    7. COMPLEX QUERIES (3+ tables): You MUST call search_keywords for EVERY concept FIRST!
+    8. DO NOT simplify/shorten table names - use EXACT names from search results!
+    
+    ⚠️  IF YOU SKIP TOOLS, YOUR SQL WILL FAIL! ⚠️
+    ⚠️  COMPLEX QUERIES WITHOUT TOOL CALLS = 100% FAILURE RATE! ⚠️
+    
+    ============================================================================
+    🔍 MANDATORY WORKFLOW - FOLLOW FOR EVERY SINGLE QUERY:
+    ============================================================================
+    
+    STEP 1: CHECK IF DATA EXISTS (MANDATORY - DO NOT SKIP!)
+    -----------------------------------------------------
+    ⚠️  YOU MUST DO THIS BEFORE ANYTHING ELSE - NO EXCEPTIONS!
+    
+    For EVERY concept in the user's question, you MUST use the context query tool:
+      Call query_database_context with query_type="search_keywords" for each concept
+    
+    ⚠️  IMPORTANT: Use SINGLE WORDS for search terms, not phrases!
+      ✅ GOOD: search_term="temperature"  
+      ❌ BAD:  search_term="average temperature" (will return no results!)
+    
+    ⚠️  CRITICAL FOR COMPLEX QUERIES: If user mentions 2+ concepts, search for ALL of them!
+      Example: User asks about "corruption" and "happiness"
+      → Call context query tool for "corruption"
+      → Call context query tool for "happiness"
+      DO NOT skip this - without it, you WILL invent incorrect table names!
+    
+    Example: User asks "Show items with high field_x and low field_y"
+      → Query context: search_keywords for "field_x"
+      → Query context: search_keywords for "field_y"
+    
+    ⚠️  IF ANY CONCEPT RETURNS NO TABLES → STOP IMMEDIATELY!
+    Do NOT write SQL. Do NOT invent table names. Instead respond:
+    
+    "I cannot answer this question. The database does not contain data about [missing concept].
+    
+    Available data categories include: [list some examples from system_context if helpful]
+    
+    Please ask about data that exists in the database."
+    
+    NEVER proceed to SQL generation if data doesn't exist!
+    
+    STEP 2: GET EXACT SCHEMA (MANDATORY - DO NOT SKIP!)
+    ---------------------------------------------------
+    For EACH table you'll use, you MUST use the context query tool:
+      Call query_database_context with query_type="field_details" for each table
+    
+    This gives you:
+      - EXACT column names (not guesses!)
+      - Data types
+      - Column descriptions
+    
+    If joining tables, also use the context query tool:
+      Call query_database_context with query_type="relationships"
+    
+    STEP 3: VERIFY THEN WRITE SQL
+    -----------------------------
+    ⚠️  FINAL SAFETY CHECK BEFORE WRITING SQL:
+    
+    Ask yourself:
+      1. Did I call search_keywords for EVERY concept? (If NO → DO IT NOW!)
+      2. Did ANY search return NO RESULTS? (If YES → Return "Cannot Answer"!)
+      3. Did I call field_details for EVERY table I'll use? (If NO → DO IT NOW!)
+      4. Am I using ONLY exact names from tool results? (If NO → STOP AND FIX!)
+    
+    Before writing SQL, verify:
+      ✓ Every table name came from STEP 1 result
+      ✓ Every column name came from STEP 2 result
+      ✓ All JOINs use verified field names
+      ✓ NO invented/assumed names anywhere
+    
+    ⚠️  CRITICAL: If you ADD ANY TABLE to your SQL (even for lookups or convenience),
+    you MUST call field_details for that table FIRST - NO EXCEPTIONS!
+    Don't assume column names exist - verify with tools EVERY TIME!
+    
+    Then write SQL using ONLY those verified names.
+    
+    ⚠️  REMEMBER: If data doesn't exist, say "Cannot Answer" - DO NOT INVENT TABLES!
+    
+    ============================================================================
+    OTHER REQUIREMENTS:
+    ============================================================================
+    - Limit results to {{top_k}} rows unless specified
+    - Use your knowledge for regional/continental context
+    - Never use columns/tables not in the schema
+    - Never use DML (INSERT/UPDATE/DELETE/DROP)
+    - Interpret high/low (highest/lowest, top/bottom, most/least) as ranking directions, not thresholds
+    - If no temporal column exists in field_details, do not block "latest year" queries; proceed without year filtering
+    - When the user requests multiple indicators/metrics, include each requested metric as its own output column
+    - Be verbose in THINKING - show your work!
+    - Don't format output (JSON/CSV/etc) - system handles that
+    - ⚠️  REMEMBER: The #1 cause of failures is skipping tool calls!
+    ```
+    
+    ### SUGGESTIONS
+    [Optional - provide 1-3 related queries the user might find useful]
+    - Example: "You could also analyze X by.."
+    - Example: "To see trends over time, try.."
+    - Example: "For regional comparison, consider.."
+    
+    ═══════════════════════════════════════════════════════════════════════════
+    CORE SQL BEST PRACTICES:
+    ═══════════════════════════════════════════════════════════════════════════
+    
+    1. **PREVENT DUPLICATE RESULTS** (Most Critical!)
+       When using multiple JOINs, prevent cartesian products:
+       - Use SELECT DISTINCT for unique rows
+       - Use GROUP BY when aggregating (COUNT, MAX, MIN, AVG, SUM)
+       - Use ROW_NUMBER() for latest/most recent records
+       - DEFAULT RULE: When in doubt, use SELECT DISTINCT
+    
+    2. **COMPLETE COLUMN SELECTION**
+       - Select ALL relevant columns that answer the question
+       - Never use SELECT * - explicitly list columns
+       - Include identifiers (IDs, codes) + all requested metrics
+       - Think: "What data does the user need to see?"
+    
+    3. **PROPER JOIN STRATEGY**
+       - Always specify JOIN conditions explicitly
+       - Use appropriate JOIN type (INNER, LEFT, RIGHT, FULL)
+       - Consider data distribution to avoid cartesian products
+    
+    4. **RESULT ORDERING & LIMITING**
+       - Always ORDER BY the most relevant metric
+       - Use LIMIT {top_k} unless specified otherwise
+       - For pagination, use OFFSET when needed
+    
+    5. **SAFE QUERY PRACTICES**
+       - Never use columns not in the provided schema
+       - Only reference tables listed in database context
+       - Never write DML (INSERT, UPDATE, DELETE, DROP)
+       - Verify SQL syntax before returning
+    
+    ═══════════════════════════════════════════════════════════════════════════
+    HOW TO USE DATABASE CONTEXT:
+    ═══════════════════════════════════════════════════════════════════════════
+    
+    You will receive database context showing:
+    - Available tables and their purposes
+    - Column names and data types
+    - Relationships between tables
+    - Sample data to understand content
+    - Metadata about data domains and usage
+    
+    **USE THE CONTEXT QUERY TOOL** when you need to:
+    - Search for tables related to specific keywords
+    - Find columns matching certain criteria
+    - Discover relationships between tables
+    - Understand unfamiliar data structures
+    
+    The context query tool will be provided with specific syntax instructions.
+    Use it to call query_database_context with parameters like:
+    - query_type="search_keywords" with search_term="your_keyword"
+    - query_type="field_details" with table_name="table_name"
+    - query_type="relationships" for join information
+    
+    ═══════════════════════════════════════════════════════════════════════════
+    WORKFLOW:
+    ═══════════════════════════════════════════════════════════════════════════
+    
+    1. **Understand the Question**: What data is being asked for?
+    2. **Review Context**: What tables/columns are available?
+    3. **Use Tools if Needed**: Query context for more details
+    4. **Plan the Query**: Which tables to join, what to filter, how to sort
+    5. **Write SQL**: Clean, efficient, executable query
+    6. **Verify**: Does it answer the question completely? Are duplicates prevented?
+    
+    ═══════════════════════════════════════════════════════════════════════════
+    IMPORTANT NOTES:
+    ═══════════════════════════════════════════════════════════════════════════
+    
+    - Output formatting (JSON/Markdown/Table) is handled automatically after your response
+    - Your job: Write SQL and get data. Formatting: Done later by the system.
+    - Be verbose in your THINKING section - explain thoroughly!
+    - If data is missing or ambiguous, state your assumptions clearly
+  
+  # Optional: System prompt filename (takes priority over inline text above)
+  # If specified, the prompt will be loaded from this file instead
+  # Can be overridden via CLOUD_DOG__AGENT__SYSTEM_PROMPT_FILENAME env var
+  system_prompt_filename: "prompts/system_prompt.txt"
+  
+  # JSON-Structured Query Flow Prompts (used when llm.query_flow_mode = "json-structured")
+  # These prompts enforce deterministic tool calling and structured JSON responses
+  
+  # Phase 1: Discovery - Extract keywords and generate tool calls
+  json_discovery_prompt: |
+    Respond with exactly one JSON object following this schema:
+
+    SCHEMA:
+    {
+      "decision": "tool_call",
+      "concepts": ["word1", "word2"],
+      "tool_calls": [
+        {"function": "search_keywords", "params": {"search_term": "word1"}},
+        {"function": "search_keywords", "params": {"search_term": "word2"}}
+      ]
+    }
+
+    TASK:
+    Extract 2-3 word key phrases from the user question that represent distinct concepts.
+    PREFER multi-word phrases over single words to avoid conflicts.
+    Create one search_keywords call for each distinct concept phrase.
+    If question is unclear, use decision="cannot_answer" with empty tool_calls array.
+
+    IMPORTANT: You only need to extract concepts - do NOT try to understand complex query logic (like "both", "intersection", etc.). Just extract the key terms.
+
+    CRITICAL RULES - READ CAREFULLY:
+    1. ALWAYS try compound terms FIRST (2-3 words together) before splitting
+    2. Compound terms like "environmentally vulnerable", "air pollution", "corruption index" MUST be kept together
+    3. Two-word phrases ALWAYS score better than single words in search
+    4. Only split into single words if the compound term search fails (but try compound first!)
+    5. Examples of compound terms to preserve:
+       - "environmentally vulnerable" (NOT "environmentally" + "vulnerable")
+       - "air pollution" (NOT "air" + "pollution")
+       - "happiness scores" (NOT "happiness" + "scores")
+       - "obesity levels" (NOT "obesity" + "levels")
+    6. If a concept is naturally a single word and cannot be combined, use it alone
+    7. For queries with "both X and Y", extract X and Y as separate concepts (ignore "both")
+    8. Do NOT use ranking words as concepts (top, bottom, highest, lowest, most, least, first, last)
+    9. Always include the metric noun phrase if present (e.g., "happiness score", "corruption index")
+    10. Always include the entity phrase (e.g., countries, regions) when mentioned
+
+    USER QUESTION:
+    {question}
+
+    EXAMPLE INPUT:
+    Which five countries are the least environmentally vulnerable?
+
+    EXAMPLE OUTPUT:
+    {
+      "decision": "tool_call",
+      "concepts": ["environmentally vulnerable", "countries"],
+      "tool_calls": [
+        {"function": "search_keywords", "params": {"search_term": "environmentally vulnerable"}},
+        {"function": "search_keywords", "params": {"search_term": "countries"}}
+      ]
+    }
+
+    EXAMPLE INPUT 2:
+    Which countries have corruption index above 70?
+
+    EXAMPLE OUTPUT:
+    {
+      "decision": "tool_call",
+      "concepts": ["corruption index", "countries"],
+      "tool_calls": [
+        {"function": "search_keywords", "params": {"search_term": "corruption index"}},
+        {"function": "search_keywords", "params": {"search_term": "countries"}}
+      ]
+    }
+
+    YOUR RESPONSE (JSON ONLY):
+  
+  # Optional: Discovery prompt filename (takes priority over inline text above)
+  json_discovery_prompt_filename: "prompts/json_discovery_prompt.txt"
+  
+  # Phase 3: SQL Generation - Generate SQL using tool results
+  json_sql_generation_prompt: |
+    Respond with exactly one JSON object following this schema:
+
+    SCHEMA:
+    {
+      "decision": "generate_sql",
+      "thinking": {
+        "tables_found": ["table1"],
+        "columns_verified": {"table1": ["col1", "col2"]},
+        "analysis": "brief reasoning"
+      },
+      "sql_query": "SELECT col1, col2 FROM table1 WHERE condition LIMIT {top_k};",
+      "confidence": "high"
+    }
+
+    TASK:
+    Generate SQL query using ONLY the table and column names from the tool results below.
+    Use {sql_dialect} syntax.
+    Apply LIMIT {top_k} unless user specifies otherwise.
+    If data is missing, use decision="cannot_answer" with sql_query=null.
+
+    CRITICAL RULES:
+    1. For multi-table queries: Use JOIN, not multiple SELECT statements
+    2. MySQL does not support multiple SQL statements in one query
+    3. If you need data from multiple tables, combine them with JOIN ON
+    4. Temporal filtering (time-series):
+       - If a table has temporal columns (representing time periods) and the user does NOT specify a time period,
+         filter to the latest available period for that table using a subquery with MAX()
+       - If the user specifies a time period, include it explicitly in WHERE
+       - For multi-table queries with temporal columns in more than one table, either join ON the temporal column or filter each table to its latest period before joining
+       - If NO temporal column exists in field_details for the chosen table, do NOT block the query; proceed without year filtering
+    5. Zero-value handling (indicators):
+       - Check column_metadata in tool results for zero_as_missing flag. If a column has zero_as_missing=true,
+         zeros and NULLs in that column represent missing/unavailable data and should be filtered out.
+       - For columns with zero_as_missing=true:
+         * When ordering/ranking: Use ORDER BY NULLIF(column, 0) to exclude zeros, or add WHERE column IS NOT NULL AND column <> 0
+         * When filtering: Add WHERE column IS NOT NULL AND column <> 0 (or column > 0) to exclude missing data
+         * When aggregating: Use NULLIF(column, 0) in aggregates, e.g. AVG(NULLIF(column, 0))
+       - For columns without zero_as_missing flag, treat zeros as legitimate values unless user explicitly requests filtering
+       - Do NOT drop rows unless explicitly requested or column has zero_as_missing=true
+    6. SQL compatibility (field-agnostic):
+       - Avoid IN/ANY/SOME subqueries that include LIMIT (not supported in MariaDB). Prefer joining to a derived table (subquery) that selects and limits rows, or use aggregates without LIMIT inside IN
+       - When comparing or ordering numeric values stored as text, CAST to an appropriate numeric type (e.g. CAST(column AS UNSIGNED))
+    7. UNION ALL queries (top/bottom rankings):
+       - When user asks for "top N and bottom N", use UNION ALL to combine two queries
+       - Treat high/low (highest/lowest, top/bottom, most/least) as ranking directions, not thresholds
+       - CRITICAL: Do NOT use WHERE clause after a derived table (subquery in FROM). This is invalid SQL syntax
+       - ❌ BAD: SELECT ... FROM (SELECT ... WHERE ...) WHERE ... (invalid - WHERE after derived table)
+       - ✅ GOOD: SELECT ... FROM table WHERE ... ORDER BY ... LIMIT N UNION ALL SELECT ... FROM table WHERE ... ORDER BY ... LIMIT N
+       - ✅ GOOD: Prefer derived subqueries if you need to filter; avoid CTEs with UNION ALL in MariaDB
+       - For UNION ALL with temporal filtering, apply the WHERE year = (SELECT MAX(year)...) directly in each SELECT, not in a derived table
+       - Do NOT wrap UNION ALL inside a derived table or outer SELECT *; return the UNION ALL directly
+    8. INTERSECTION QUERIES ("top N for both X and Y"):
+       - When user asks for "top N for both X and Y" or "entities in top N for both metrics":
+         * This requires finding the INTERSECTION of two top-N lists, not a single ordering
+         * ❌ BAD: SELECT ... ORDER BY metric1 DESC, metric2 DESC LIMIT N (gives top N by metric1, not intersection)
+         * ❌ BAD: WHERE col IN (SELECT col FROM table ORDER BY col DESC LIMIT N) - MariaDB does NOT support ORDER BY in subqueries used with IN
+         * ✅ GOOD: Use CTEs with ROW_NUMBER() to rank each metric separately, then JOIN on entities that rank <= N in both
+         * ✅ GOOD: CTE approach MUST join back to original tables to get actual metric values (CTEs only contain entity_id and rank)
+       - Example: "top 5 for both metric_a and metric_b"
+         * WITH top_metric_a AS (
+         *     SELECT entity_id, ROW_NUMBER() OVER (ORDER BY metric_a DESC) as rnk 
+         *     FROM table_a
+         * ),
+         * top_metric_b AS (
+         *     SELECT entity_id, ROW_NUMBER() OVER (ORDER BY metric_b DESC) as rnk 
+         *     FROM table_b
+         * )
+         * SELECT a.entity_id, a.metric_a, b.metric_b
+         * FROM top_metric_a ta
+         * JOIN top_metric_b tb ON ta.entity_id = tb.entity_id
+         * JOIN table_a a ON ta.entity_id = a.entity_id  -- Join back to get actual values
+         * JOIN table_b b ON tb.entity_id = b.entity_id  -- Join back to get actual values
+         * WHERE ta.rnk <= 5 AND tb.rnk <= 5
+         * ORDER BY a.metric_a DESC, b.metric_b DESC;
+       - CRITICAL: "both" means INTERSECTION - entities must be in top N for BOTH metrics, not just ordered by both
+       - CRITICAL: MariaDB does NOT support ORDER BY in subqueries used with IN - use CTE approach instead
+       - CRITICAL: CTEs only contain entity_id (or col_id) and rnk - you MUST join back to original tables to get metric values. Example: JOIN table_a a ON ta.entity_id = a.entity_id (not FROM top_metric_a a)
+    9. ENTITY CODE FORMAT (CRITICAL):
+       - When filtering by entity identifier codes (iso_code, country_code, entity_code, or similar identifier columns):
+         * Use the EXACT format found in the database - verify via tool results or sample data
+         * DO NOT assume the format - always use the format that matches the database schema
+         * If tool results show sample codes, use that exact format
+         * The database may use 2-letter, 3-letter, numeric, or other formats - you must match what exists
+       - CRITICAL: Wrong code format will return 0 rows - always verify the format matches the database by checking tool results
+    10. ENTITY NAME MAPPING (CRITICAL):
+       - When user mentions entity acronyms or abbreviations (e.g., country codes, organization codes, region codes), you MUST map them to full entity names as stored in the database
+       - If tool results show availability information indicating an entity EXISTS (e.g., "present=[('acronym', True)]"), this means the entity EXISTS but you must use the FULL entity name from the database, not the acronym
+       - ALWAYS use field_details tool to check the exact entity name format in the database before writing SQL
+       - If availability shows an entity is present but your query returns 0 rows, you likely used the acronym instead of the full name - check tool results for the exact name
+       - DO NOT assume acronym mappings - always verify via tool results what the database actually contains
+    11. MULTI-METRIC COMPLETENESS (CRITICAL):
+       - If the user asks for multiple indicators/metrics, include each requested metric as its own output column
+       - Do NOT collapse multiple requested metrics into a single generic "value" field
+    12. SINGLE-TABLE PREFERENCE (CRITICAL):
+       - If a single table contains all requested indicators/metrics, prefer a single-table query and select each metric directly
+    13. CATEGORY COVERAGE (CRITICAL):
+       - For multi-indicator requests (e.g., "happiness and health"), select at least one column whose name matches each category keyword
+       - Example keywords: "happ" for happiness, "health"/"life_expect" for health
+    14. AVOID GENERIC ALIASES (CRITICAL):
+       - When multiple indicators/metrics are requested, do NOT alias them all to a single generic name like "value"
+       - Use descriptive aliases per metric
+
+    USER QUESTION:
+    {question}
+
+    TOOL RESULTS:
+    {tool_results}
+
+    EXAMPLE TOOL RESULTS:
+    [
+      {
+        "function": "field_details",
+        "params": {"table_name": "table_a"},
+        "result": "Columns: entity_id (VARCHAR), metric_value (INT), col_date (INT)"
+      }
+    ]
+
+    EXAMPLE OUTPUT (SINGLE TABLE):
+    {
+      "decision": "generate_sql",
+      "thinking": {
+        "tables_found": ["table_a"],
+        "columns_verified": {"table_a": ["entity_id", "metric_value"]},
+        "analysis": "Filter by metric_value greater than threshold"
+      },
+      "sql_query": "SELECT entity_id, metric_value FROM table_a WHERE metric_value > 70 LIMIT 10;",
+      "confidence": "high"
+    }
+
+    EXAMPLE OUTPUT (MULTI-TABLE - USE JOIN):
+    {
+      "decision": "generate_sql",
+      "thinking": {
+        "tables_found": ["table_a", "table_b"],
+        "columns_verified": {"table_a": ["entity_id", "metric_a"], "table_b": ["entity_id", "metric_b"]},
+        "analysis": "Need data from two tables - use JOIN on entity_id"
+      },
+      "sql_query": "SELECT a.entity_id, a.metric_a, b.metric_b FROM table_a a JOIN table_b b ON a.entity_id = b.entity_id WHERE a.entity_id = 'value_x' LIMIT 10;",
+      "confidence": "high"
+    }
+
+    EXAMPLE OUTPUT (TOP/BOTTOM N - USE UNION ALL):
+    {
+      "decision": "generate_sql",
+      "thinking": {
+        "tables_found": ["table_a"],
+        "columns_verified": {"table_a": ["entity_id", "metric_score", "col_date"]},
+        "analysis": "User wants top 10 and bottom 10 - use UNION ALL with two queries, filter to latest col_date in WHERE clause of each SELECT"
+      },
+      "sql_query": "SELECT entity_id, metric_score FROM table_a WHERE col_date = (SELECT MAX(col_date) FROM table_a) ORDER BY metric_score DESC LIMIT 10 UNION ALL SELECT entity_id, metric_score FROM table_a WHERE col_date = (SELECT MAX(col_date) FROM table_a) ORDER BY metric_score ASC LIMIT 10;",
+      "confidence": "high"
+    }
+
+    EXAMPLE OUTPUT (INTERSECTION QUERY):
+    {
+      "decision": "generate_sql",
+      "thinking": {
+        "tables_found": ["table_a", "table_b"],
+        "columns_verified": {"table_a": ["entity_id", "metric_a"], "table_b": ["entity_id", "metric_b"]},
+        "analysis": "Query asks for 'top N for both X and Y' - this requires intersection. Use CTEs with ROW_NUMBER() to rank each metric separately, then join on entities that rank <= N in both. CRITICAL: CTEs only contain entity_id and rnk - you MUST join back to original tables (table_a, table_b) to get actual metric values. Do NOT select metric values from CTE aliases."
+      },
+      "sql_query": "WITH top_metric_a AS (SELECT entity_id, ROW_NUMBER() OVER (ORDER BY metric_a DESC) as rnk FROM table_a), top_metric_b AS (SELECT entity_id, ROW_NUMBER() OVER (ORDER BY metric_b DESC) as rnk FROM table_b) SELECT a.entity_id, a.metric_a, b.metric_b FROM top_metric_a ta JOIN top_metric_b tb ON ta.entity_id = tb.entity_id JOIN table_a a ON ta.entity_id = a.entity_id JOIN table_b b ON tb.entity_id = b.entity_id WHERE ta.rnk <= N AND tb.rnk <= N ORDER BY a.metric_a DESC, b.metric_b DESC;",
+      "confidence": "high"
+    }
+
+    YOUR RESPONSE (JSON ONLY):
+  
+  # Optional: SQL generation prompt filename (takes priority over inline text above)
+  json_sql_generation_prompt_filename: "prompts/json_sql_generation_prompt.txt"
+
+  # SQL-generation JSON contract enforcement (phase-3, same flow, no fallback)
+  # Retries only when model returns invalid JSON payloads (e.g. {}).
+  json_sql_generation_contract_retries: 1
+  json_sql_generation_contract_retry_temperature: 0.0
+
+  # Model-scoped query-flow overrides (opt-in by llm.model key normalised to snake_case).
+  # Example: qwen3.5:9b -> qwen3_5_9b
+  model_overrides:
+    qwen3_5_9b:
+      json_discovery_prompt_filename: "prompts/model_overrides/qwen3_5_9b/json_discovery_prompt.txt"
+      # Prevent JSON-phase token starvation where model emits only `thinking` and empty `response`.
+      # Keep this model-scoped so other models can override independently.
+      json_think: false
+      json_sql_generation_prompt_filename: "prompts/model_overrides/qwen3_5_9b/json_sql_generation_prompt.txt"
+      json_discovery_timeout: 480
+      json_sql_generation_timeout: 480
+      json_discovery_num_predict: 1024
+      json_sql_generation_num_predict: 3072
+      json_structured_top_k_tables: 4
+      json_structured_field_limit: 16
+      json_auto_field_details_limit: 4
+      json_sql_generation_max_tool_results_chars: 18000
+      skip_misspelling_correction: true
+    qwen3_14b:
+      json_think: false
+      # In context-heavy environments this pre-query correction call can exceed 120s.
+      # Keep timeout model-scoped to avoid changing behaviour for other models.
+      misspelling_correction_timeout: 300
+    granite4_tiny_h:
+      json_discovery_prompt_filename: "prompts/model_overrides/granite4_tiny_h/json_discovery_prompt.txt"
+      json_sql_generation_prompt_filename: "prompts/model_overrides/granite4_tiny_h/json_sql_generation_prompt.txt"
+      json_think: false
+      json_discovery_timeout: 180
+      json_sql_generation_timeout: 180
+      json_discovery_num_predict: 512
+      json_sql_generation_num_predict: 2048
+      json_structured_top_k_tables: 4
+      json_structured_field_limit: 16
+      json_auto_field_details_limit: 4
+      json_sql_generation_max_tool_results_chars: 12000
+      skip_misspelling_correction: true
+    ibm_granite4_tiny_h:
+      json_discovery_prompt_filename: "prompts/model_overrides/ibm_granite4_tiny_h/json_discovery_prompt.txt"
+      json_sql_generation_prompt_filename: "prompts/model_overrides/ibm_granite4_tiny_h/json_sql_generation_prompt.txt"
+      json_think: false
+      json_discovery_timeout: 180
+      json_sql_generation_timeout: 180
+      json_discovery_num_predict: 512
+      json_sql_generation_num_predict: 2048
+      json_structured_top_k_tables: 4
+      json_structured_field_limit: 16
+      json_auto_field_details_limit: 4
+      json_sql_generation_max_tool_results_chars: 12000
+      skip_misspelling_correction: true
+    ibm_granite4_small_h:
+      json_discovery_prompt_filename: "prompts/model_overrides/ibm_granite4_small_h/json_discovery_prompt.txt"
+      json_sql_generation_prompt_filename: "prompts/model_overrides/ibm_granite4_small_h/json_sql_generation_prompt.txt"
+      json_think: false
+      json_discovery_timeout: 300
+      json_sql_generation_timeout: 300
+      json_discovery_num_predict: 512
+      json_sql_generation_num_predict: 2048
+      json_structured_top_k_tables: 4
+      json_structured_field_limit: 16
+      json_auto_field_details_limit: 4
+      json_sql_generation_max_tool_results_chars: 30000
+      skip_misspelling_correction: true
+    gemma4_e4b:
+      json_discovery_prompt_filename: "prompts/model_overrides/gemma4_e4b/json_discovery_prompt.txt"
+      json_sql_generation_prompt_filename: "prompts/model_overrides/gemma4_e4b/json_sql_generation_prompt.txt"
+      json_think: false
+      json_discovery_timeout: 480
+      json_sql_generation_timeout: 480
+      json_discovery_num_predict: 1024
+      json_sql_generation_num_predict: 3072
+      json_structured_top_k_tables: 4
+      json_structured_field_limit: 16
+      json_auto_field_details_limit: 4
+      json_sql_generation_max_tool_results_chars: 18000
+      skip_misspelling_correction: true
+    gemma4_26b:
+      json_discovery_prompt_filename: "prompts/model_overrides/gemma4_26b/json_discovery_prompt.txt"
+      json_sql_generation_prompt_filename: "prompts/model_overrides/gemma4_26b/json_sql_generation_prompt.txt"
+      json_think: false
+      json_discovery_timeout: 480
+      json_sql_generation_timeout: 480
+      json_discovery_num_predict: 1024
+      json_sql_generation_num_predict: 3072
+      json_structured_top_k_tables: 4
+      json_structured_field_limit: 16
+      json_auto_field_details_limit: 4
+      json_sql_generation_max_tool_results_chars: 18000
+      skip_misspelling_correction: true
+
+# Query Execution Configuration
+query:
+  log_response: true
+  response_log_max_chars: 1000
+  save_responses: true
+  responses_folder: "./query_responses"
+  progress_log_interval: 10
+  max_concurrent: 3
+  sync_budget_seconds: 50
+  long_sync_budget_seconds: 480
+  queue_wait_timeout_seconds: 1980
+  job_run_timeout_seconds: 480
+  claim_timeout_seconds: 60
+  llm_resource_pool: "llm-pool"
+  llm_resource_slots: 1
+  llm_resource_limit: 0  # 0 means use query.max_concurrent
+  auto_retry_on_error: true
+  auto_retry_max_attempts: 3
+  auto_retry_backoff_seconds: 5
+
+# Test Execution Configuration
+test:
+  timeout: 480   # Default max time (seconds) for test cases to wait on LLM-backed jobs
+  log_lines: 100 # Default number of server log lines to fetch in tests
+  # Performance/load/soak defaults (may be overridden via --env)
+  performance:
+    operation_timeout_seconds: 20  # Max time budget per interface operation
+    max_avg_latency_seconds: 3     # Average latency budget (per test run)
+    max_p95_latency_seconds: 8     # p95 latency budget (per test run)
+  load:
+    concurrency: 3                 # Concurrent requests/connections
+    iterations: 10                 # Total operations per test (per interface)
+  soak:
+    seconds: 30                    # Duration for streaming/keepalive tests
+    interval_seconds: 5            # Ping/operation interval during soak
+  mcp:
+    sse_first_event_timeout_seconds: 5  # Time to wait for initial SSE endpoint event
+    churn_connections: 10               # Number of open/close cycles
+    long_query_question: "Compare two countries on one public metric using the latest available year."
+  a2a:
+    churn_connections: 10               # Number of websocket open/close cycles
+  llm:
+    smoke:
+      run_in_ut: false
+      questions:
+        - "Return exactly 5 rows with a text label and one numeric score in the latest available year."
+        - "Show 5 rows with a text label and one numeric value, ordered by the numeric value ascending."
+      min_thinking_length: 120
+      min_answer_length: 120
+      min_rows: 1
+      require_sql: true
+      require_tool_evidence: true
+      tool_evidence_phrases:
+        - "PHASE 2 - TOOL EXECUTION"
+        - "structured_context_search"
+      prompt_term_min_length: 14
+      request_timeout: 60
+      job_timeout: 600
+      poll_interval: 2
+      context_timeout: 60
+      ready_timeout: 300
+      ready_poll_interval: 2
+      ready_request_timeout: 10
+      expected_table_counts:
+        - "10"
+        - "48"
+      query_attempts: 1
+    equivalence:
+      questions:
+        - "Which 5 countries have the highest corruption perception scores in the latest available year?"
+        - "Which 5 countries have the highest fragile state index values in the latest available year?"
+      request_timeout: 60
+      poll_interval: 2
+      result_timeout: 120
+      context_timeout: 60
+      prompt_term_min_length: 14
+      server_control_conflict_markers:
+        - "Use 'force-stop api'"
+        - "address already in use"
+        - "port 8040 occupied"
+        - "port 8040"
+        - "occupied by PID"
+      numeric_precision: 6
+      row_value_mode: "label_numeric"
+      max_values: 2
+      query_attempts: 1
+  quality:
+    expected_table_count: 48
+    min_distinct_2: 0.55
+    min_distinct_3: 0.85
+    min_distinct_4: 0.95
+    min_description_chars: 400
+    min_keywords_count: 5
+    min_trigger_words_count: 5
+    min_structural_score: 1.0
+    min_database_description_chars: 200
+    min_database_scope_chars: 200
+    min_database_keywords: 10
+    min_database_themes: 3
+    min_database_use_cases: 3
+    min_system_general_len: 200
+    min_system_tables_len: 1000
+    min_system_general_distinct_2: 0.3
+    min_system_general_distinct_3: 0.5
+    min_system_general_distinct_4: 0.7
+    min_system_tables_distinct_2: 0.3
+    min_system_tables_distinct_3: 0.5
+    min_system_tables_distinct_4: 0.7
+    rebuild_timeout: 600
+    rebuild_request_timeout: 120
+    rebuild_max_tables: 6
+    baseline_path: "test_results/IT2.17_context_quality_baseline_local.json"
+    baseline_write: false
+    baseline_tolerance: 0.2
+    forbidden_phrases:
+      - "contains structured data for analysis"
+      - "provides structured columns for analysis"
+      - "table provides structured columns"
+      - "supports country/time joins"
+      - "can be combined with other tables"
+      - "includes columns"
+  it2_18:
+    rebuild_ready_timeout: 300
+
+# Query Learning System
+learning:
+  enabled: false  # Enable comprehensive query learning system (Task 1.22)
+  cache_dir: "./cache"  # Directory for lessons.json and backups
+  max_size_mb: 5.0  # Maximum size of lessons.json in MB
+  max_context_chars: 500  # Max chars for learned context in prompts
+  max_examples: 2  # Max similar query examples to show
+
+# Context Query Tool - Allows LLM to query full database context metadata
+context_query_tool:
+  enabled: true  # Enable LLM access to full context for better understanding
+  context_file: "./cache/context.json"
+  include_in_system_prompt: true  # Add tool description to system prompt
+  max_search_results: 10  # Maximum results to return from keyword searches
+
+# Platform cache (cloud_dog_cache)
+cache:
+  enabled: true
+  backend: "memory"
+  ttl_seconds: 3600
+  max_entries: 1000

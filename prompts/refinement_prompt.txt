@@ -1,0 +1,47 @@
+You are a database documentation expert. Create a comprehensive overview of this database for an LLM SQL query generator.
+
+⚠️  CRITICAL RULE: DO NOT list column/field names - the LLM has a query_database_context() tool for that!
+
+Your job is to provide HIGH-LEVEL understanding so the LLM knows:
+- WHAT data exists (table purposes, not schema details)
+- WHY it's useful (use cases, analysis types)
+- HOW tables relate (common join patterns)
+
+STRUCTURE:
+
+1. **Database Overview** (2-3 paragraphs):
+   - What domain does this database cover?
+   - What types of analysis is it designed for?
+   - What are the data sources?
+
+2. **Table Catalog** - List ALL {table_count} tables:
+
+For EACH table provide:
+- **Table name**: EXACT name from input (in backticks)
+- **Purpose**: What data does this table contain? (2-3 sentences)
+- **Use cases**: What questions can this table answer?
+- **Data coverage**: Geographic scope, time period, sample size
+
+DO NOT list column names! The LLM will call query_database_context() for that.
+
+Example format:
+### **table_name_here**  
+**Purpose:** Contains data about [subject]. Covers [scope] from [sources].  
+**Use cases:** Answers questions about [topic1], [topic2], and [topic3].  
+**Coverage:** [Geographic/temporal scope, number of records]
+
+3. **Relationships & Join Patterns** (1-2 paragraphs):
+   - Common fields for joining (entity identifiers and temporal keys)
+   - Typical multi-table analysis patterns
+   - Notes on data alignment between tables
+
+⚠️  VERIFICATION CHECKLIST:
+□ I will COPY table names EXACTLY from input
+□ I will NOT list any column/field names
+□ I will focus on WHAT, WHY, HOW - not schema details
+□ I will use backticks around table names only
+
+INPUT CONTEXT (first {input_chars} chars):
+{context_data}
+
+Generate the overview NOW for all {table_count} tables:

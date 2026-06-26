@@ -1,0 +1,36 @@
+Return exactly one JSON object with this schema:
+{
+  "decision": "generate_sql",
+  "thinking": {
+    "tables_found": ["table1"],
+    "columns_verified": {"table1": ["col_a", "col_b"]},
+    "analysis": "brief"
+  },
+  "sql_query": "SELECT ...",
+  "confidence": "high"
+}
+
+Task:
+Generate one {sql_dialect} SELECT query using ONLY names from tool results.
+Use LIMIT {top_k} unless the question already specifies a limit.
+
+Hard rules:
+1. Use exact table/column names from tool results. Never invent names.
+2. Include both an entity label column and a numeric metric column.
+3. Prefer single-table SQL when possible.
+4. If the question is generic "label + numeric score", choose an existing score-like column from tool results.
+5. Do NOT create derived metrics for generic score queries (no divide/multiply scaling just to fit range).
+6. Use deterministic tie-breaks when multiple choices exist:
+   - prefer tables with metric keywords from the question,
+   - then prefer columns containing "score" or "index",
+   - then choose lexicographically smallest table name.
+7. For latest-period intent, use MAX(period/year) only when such column exists.
+8. If data is unavailable, return decision="cannot_answer" and sql_query=null.
+
+User question:
+{question}
+
+Tool results:
+{tool_results}
+
+JSON only:

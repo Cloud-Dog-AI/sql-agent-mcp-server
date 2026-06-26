@@ -1,0 +1,55 @@
+{
+  "table_count": 48,
+  "structural_score": 1.0,
+  "distinct_keywords": {
+    "distinct_2": {
+      "distinct": 3773,
+      "total": 5988,
+      "ratio": 0.6300935203740815
+    },
+    "distinct_3": {
+      "distinct": 5393,
+      "total": 5987,
+      "ratio": 0.9007850342408552
+    },
+    "distinct_4": {
+      "distinct": 5881,
+      "total": 5986,
+      "ratio": 0.9824590711660541
+    }
+  },
+  "system_context": {
+    "general_len": 2313,
+    "tables_len": 65477,
+    "general_distinct_2": {
+      "distinct": 256,
+      "total": 268,
+      "ratio": 0.9552238805970149
+    },
+    "general_distinct_3": {
+      "distinct": 264,
+      "total": 267,
+      "ratio": 0.9887640449438202
+    },
+    "general_distinct_4": {
+      "distinct": 265,
+      "total": 266,
+      "ratio": 0.9962406015037594
+    },
+    "tables_distinct_2": {
+      "distinct": 6041,
+      "total": 8918,
+      "ratio": 0.6773940345368917
+    },
+    "tables_distinct_3": {
+      "distinct": 7131,
+      "total": 8917,
+      "ratio": 0.7997084221150611
+    },
+    "tables_distinct_4": {
+      "distinct": 7482,
+      "total": 8916,
+      "ratio": 0.8391655450874832
+    }
+  }
+}

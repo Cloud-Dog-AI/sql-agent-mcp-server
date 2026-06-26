@@ -1,0 +1,77 @@
+# sql-agent-mcp-server — Docker Environment (PS-97 v1.1 §1.1.4 PUBLIC variant)
+#
+# PUBLIC variant — for external / GitHub-boundary deployments.
+# Uses *.example.com placeholders with <your-...-here> tokens.
+# Deployment-specific variants can provide private endpoints outside this file.
+#
+# Copy to .env and fill in real endpoints + secrets before running.
+#
+# Config precedence: shell env > this env file > defaults.yaml.
+# All keys use the CLOUD_DOG__ prefix with __ section separators.
+
+# ── Server Ports ─────────────────────────────────────────────────
+# Derived from defaults.yaml and env-example:
+#   Web UI 8080, MCP 8081, A2A 8082, REST API 8083
+CLOUD_DOG__WEB_SERVER__ENABLED=true
+CLOUD_DOG__WEB_SERVER__HOST=0.0.0.0
+CLOUD_DOG__WEB_SERVER__PORT=8080
+CLOUD_DOG__MCP_SERVER__ENABLED=true
+CLOUD_DOG__MCP_SERVER__HOST=0.0.0.0
+CLOUD_DOG__MCP_SERVER__PORT=8081
+CLOUD_DOG__A2A_SERVER__ENABLED=true
+CLOUD_DOG__A2A_SERVER__HOST=0.0.0.0
+CLOUD_DOG__A2A_SERVER__PORT=8082
+CLOUD_DOG__API_SERVER__ENABLED=true
+CLOUD_DOG__API_SERVER__HOST=0.0.0.0
+CLOUD_DOG__API_SERVER__PORT=8083
+
+# ── Authentication ───────────────────────────────────────────────
+# API key for tool execution (supply from your secret store)
+CLOUD_DOG__API_SERVER__API_KEY=<your-api-key-here>
+CLOUD_DOG__MCP_SERVER__API_KEY=<your-api-key-here>
+# Web UI credentials
+CLOUD_DOG__WEB_SERVER__USERNAME=admin
+CLOUD_DOG__WEB_SERVER__PASSWORD=<your-web-password-here>
+# CORS origins for the API server (adjust to your deployed Web UI origin)
+CLOUD_DOG__API_SERVER__CORS_ORIGINS=http://localhost:8080
+
+# ── Database (target database to query) ──────────────────────────
+# Provide a SQLAlchemy-style URI for your own database.
+CLOUD_DOG__DB__URI=<your-database-uri-here>
+# Example: mysql+pymysql://user:password@db.example.com:3306/your_database
+# Example: postgresql+psycopg://user:password@db.example.com:5432/your_database
+# Metadata / server-state DB (defaults to a local SQLite file inside the container)
+# CLOUD_DOG__DB__SERVER_DB_URI=sqlite3://./database/server.db
+
+# ── LLM Provider ─────────────────────────────────────────────────
+# Point at your own LLM endpoint. ollama / openai-compatible / anthropic etc.
+CLOUD_DOG__LLM__PROVIDER=ollama
+CLOUD_DOG__LLM__BASE_URL=http://llm.example.com:11434
+CLOUD_DOG__LLM__MODEL=<your-model-name-here>
+# CLOUD_DOG__LLM__TIMEOUT=240
+
+# ── Context build / enhancement ──────────────────────────────────
+CLOUD_DOG__CONTEXT__ENHANCEMENT__ENABLED=true
+CLOUD_DOG__DB__FIELD_ANALYSIS_ENABLED=true
+
+# ── Secret Resolver (optional) ──────────────────────────────────
+# Leave secret-backed resolution disabled unless your deployment platform
+# injects the required resolver settings at runtime. If you operate your own
+# HashiCorp Vault, set these to your own server and token:
+# VAULT_ADDR=https://vault.example.com
+# VAULT_TOKEN=<your-vault-token-here>
+# VAULT_MOUNT_POINT=secret
+# VAULT_CONFIG_PATH=services/your-service
+
+# ── Corporate Proxy (optional) ──────────────────────────────────
+HTTP_PROXY=
+HTTPS_PROXY=
+NO_PROXY=127.0.0.1,localhost,.example.com
+
+# ── Logging ──────────────────────────────────────────────────────
+CLOUD_DOG__API_SERVER__LOG_LEVEL=INFO
+
+# ── TLS (optional) ──────────────────────────────────────────────
+# Mount your CA bundle and point the standard requests/SSL env vars at it:
+# REQUESTS_CA_BUNDLE=/app/certs/ca-bundle.pem
+# SSL_CERT_FILE=/app/certs/ca-bundle.pem

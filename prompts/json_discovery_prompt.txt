@@ -1,0 +1,24 @@
+Extract key search concepts from the question and return JSON:
+
+{
+  "decision": "tool_call",
+  "concepts": ["phrase1", "phrase2"],
+  "tool_calls": [
+    {"function": "search_keywords", "params": {"search_term": "phrase1"}},
+    {"function": "search_keywords", "params": {"search_term": "phrase2"}}
+  ]
+}
+
+Question: {question}
+
+Examples:
+- "Show the top items by rating" → ["rating", "items"]
+- "Entries with high values" → ["high values", "entries"]
+- "Average metric by category" → ["average metric", "category"]
+
+Rules:
+- Do NOT use ranking words as concepts (top, bottom, highest, lowest, most, least, first, last).
+- Always include the metric noun phrase if present (e.g., the measurement or indicator mentioned).
+- Always include the entity phrase (e.g., the subjects or categories mentioned) when present.
+
+JSON response:

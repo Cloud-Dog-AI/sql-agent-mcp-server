@@ -1,0 +1,25 @@
+# Docker defaults (non-secret)
+# These settings provide safe defaults inside the container.
+# OS environment variables supplied to the container always override.
+CLOUD_DOG__API_SERVER__ENABLED=true
+CLOUD_DOG__API_SERVER__PORT=8083
+CLOUD_DOG__API_SERVER__URL=http://localhost:8083
+CLOUD_DOG__WEB_SERVER__ENABLED=true
+CLOUD_DOG__WEB_SERVER__PORT=8080
+CLOUD_DOG__WEB_SERVER__URL=http://localhost:8080
+CLOUD_DOG__WEB_SERVER__USERNAME=admin
+CLOUD_DOG__WEB_SERVER__API_BASE_URL=http://localhost:8083
+CLOUD_DOG__WEB_SERVER__MCP_PROXY_URL=http://localhost:8081
+CLOUD_DOG__WEB_SERVER__A2A_PROXY_URL=ws://localhost:8082
+CLOUD_DOG__MCP_SERVER__ENABLED=true
+CLOUD_DOG__MCP_SERVER__PORT=8081
+CLOUD_DOG__MCP_SERVER__URL=http://localhost:8081
+CLOUD_DOG__MCP_SERVER__API_BASE_URL=http://localhost:8083
+CLOUD_DOG__A2A_SERVER__ENABLED=true
+CLOUD_DOG__A2A_SERVER__PORT=8082
+CLOUD_DOG__A2A_SERVER__URL=ws://localhost:8082
+CLOUD_DOG__A2A_SERVER__API_BASE_URL=http://localhost:8083
+CLOUD_DOG__APP__CACHEFOLDER=/app/cache
+CLOUD_DOG__CONTEXT__CACHE_DIR=/app/cache
+CLOUD_DOG__CONTEXT__FILE=/app/cache/context.json
+CLOUD_DOG__CONTEXT__SYSTEM_CONTEXT_FILE=/app/cache/system_context.md

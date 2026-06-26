@@ -1,0 +1,3106 @@
+{
+  "database": {
+    "dialect": "sqlite",
+    "description": "This database aggregates global country-level data on social, economic, and environmental indicators, including metrics on corruption, health, democracy, labor rights, and environmental vulnerability. It enables comparative analysis across nations to identify trends, correlations, and disparities in well-being, governance, and sustainability.",
+    "metadata_source": "mysql://transparentborders:RiverTableOrange@db1.app.vpc0.cloud-dog.net:3306/transparentborders2.metadata",
+    "scope": "This database aggregates global country-level data on social, economic, and environmental indicators, including metrics on corruption, health, democracy, labor rights, and environmental vulnerability. It enables comparative analysis across nations to identify trends, correlations, and disparities in well-being, governance, and sustainability.",
+    "scale": {
+      "total_tables": 15,
+      "total_fields": 205
+    },
+    "common_fields": {
+      "idx": [
+        "annual_vacation_days",
+        "aon_medical_trend_rates_2024_25",
+        "corruption_perceptions_index",
+        "environmental_vulnerability___notre_dame",
+        "freedom_house_indices",
+        "gallup_world_happiness_index",
+        "iqair_air_pollution",
+        "ituc_global_workers_rights_index_2024",
+        "physical_activity_inactivity",
+        "wb_findex_database",
+        "who_obesity"
+      ],
+      "country": [
+        "annual_vacation_days",
+        "aon_medical_trend_rates_2024_25",
+        "corruption_perceptions_index",
+        "countries_iso_codes",
+        "environmental_vulnerability___notre_dame",
+        "fragile_state_index_2023",
+        "freedom_house_indices",
+        "gallup_world_happiness_index",
+        "global_state_of_democracy_indicators",
+        "iqair_air_pollution",
+        "ituc_global_workers_rights_index_2024",
+        "wb_findex_database"
+      ],
+      "iso_code": [
+        "annual_vacation_days",
+        "aon_medical_trend_rates_2024_25",
+        "corruption_perceptions_index",
+        "countries_iso_codes",
+        "environmental_vulnerability___notre_dame",
+        "fragile_state_index_2023",
+        "freedom_house_indices",
+        "gallup_world_happiness_index",
+        "iqair_air_pollution",
+        "ituc_global_workers_rights_index_2024",
+        "physical_activity_inactivity",
+        "wb_findex_database",
+        "who_obesity"
+      ],
+      "year": [
+        "aon_medical_trend_rates_2024_25",
+        "corruption_perceptions_index",
+        "environmental_vulnerability___notre_dame",
+        "fragile_state_index_2023",
+        "gallup_world_happiness_index",
+        "global_state_of_democracy_indicators",
+        "iqair_air_pollution",
+        "physical_activity_inactivity",
+        "wb_findex_database",
+        "who_obesity"
+      ],
+      "id": [
+        "countries_iso_codes",
+        "global_state_of_democracy_indicators",
+        "metadata"
+      ],
+      "ranking": [
+        "fragile_state_index_2023",
+        "gallup_world_happiness_index"
+      ],
+      "total": [
+        "fragile_state_index_2023",
+        "freedom_house_indices"
+      ]
+    },
+    "relationships": [],
+    "temporal_join_requirements": {
+      "annual_vacation_days": {
+        "entity_keys": [
+          "country",
+          "iso_code"
+        ],
+        "temporal_keys": [
+          "minimum_total_paid_leave_days_per_year",
+          "legally_required_minimum_paid_vacation_days_per_year",
+          "legally_required_paid_public_holidays_per_year"
+        ],
+        "related_tables": [
+          "wb_findex_database",
+          "aon_medical_trend_rates_2024_25",
+          "fragile_state_index_2023",
+          "corruption_perceptions_index",
+          "environmental_vulnerability___notre_dame",
+          "freedom_house_indices",
+          "ituc_global_workers_rights_index_2024",
+          "who_obesity",
+          "iqair_air_pollution",
+          "global_state_of_democracy_indicators",
+          "gallup_world_happiness_index",
+          "countries_iso_codes",
+          "physical_activity_inactivity"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'annual_vacation_days', include 'minimum_total_paid_leave_days_per_year' AND 'legally_required_minimum_paid_vacation_days_per_year' AND 'legally_required_paid_public_holidays_per_year' in JOIN condition along with 'country' AND 'iso_code' to prevent Cartesian products across time."
+      },
+      "aon_medical_trend_rates_2024_25": {
+        "entity_keys": [
+          "country",
+          "iso_code"
+        ],
+        "temporal_keys": [
+          "year"
+        ],
+        "related_tables": [
+          "annual_vacation_days",
+          "wb_findex_database",
+          "fragile_state_index_2023",
+          "corruption_perceptions_index",
+          "environmental_vulnerability___notre_dame",
+          "freedom_house_indices",
+          "ituc_global_workers_rights_index_2024",
+          "who_obesity",
+          "iqair_air_pollution",
+          "global_state_of_democracy_indicators",
+          "gallup_world_happiness_index",
+          "countries_iso_codes",
+          "physical_activity_inactivity"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'aon_medical_trend_rates_2024_25', include 'year' in JOIN condition along with 'country' AND 'iso_code' to prevent Cartesian products across time."
+      },
+      "corruption_perceptions_index": {
+        "entity_keys": [
+          "country",
+          "iso_code"
+        ],
+        "temporal_keys": [
+          "year"
+        ],
+        "related_tables": [
+          "annual_vacation_days",
+          "wb_findex_database",
+          "aon_medical_trend_rates_2024_25",
+          "fragile_state_index_2023",
+          "environmental_vulnerability___notre_dame",
+          "freedom_house_indices",
+          "ituc_global_workers_rights_index_2024",
+          "who_obesity",
+          "iqair_air_pollution",
+          "global_state_of_democracy_indicators",
+          "gallup_world_happiness_index",
+          "countries_iso_codes",
+          "physical_activity_inactivity"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'corruption_perceptions_index', include 'year' in JOIN condition along with 'country' AND 'iso_code' to prevent Cartesian products across time."
+      },
+      "environmental_vulnerability___notre_dame": {
+        "entity_keys": [
+          "country",
+          "iso_code"
+        ],
+        "temporal_keys": [
+          "year"
+        ],
+        "related_tables": [
+          "annual_vacation_days",
+          "wb_findex_database",
+          "aon_medical_trend_rates_2024_25",
+          "fragile_state_index_2023",
+          "corruption_perceptions_index",
+          "freedom_house_indices",
+          "ituc_global_workers_rights_index_2024",
+          "who_obesity",
+          "iqair_air_pollution",
+          "global_state_of_democracy_indicators",
+          "gallup_world_happiness_index",
+          "countries_iso_codes",
+          "physical_activity_inactivity"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'environmental_vulnerability___notre_dame', include 'year' in JOIN condition along with 'country' AND 'iso_code' to prevent Cartesian products across time."
+      },
+      "fragile_state_index_2023": {
+        "entity_keys": [
+          "country",
+          "iso_code"
+        ],
+        "temporal_keys": [
+          "year"
+        ],
+        "related_tables": [
+          "annual_vacation_days",
+          "wb_findex_database",
+          "aon_medical_trend_rates_2024_25",
+          "corruption_perceptions_index",
+          "environmental_vulnerability___notre_dame",
+          "freedom_house_indices",
+          "ituc_global_workers_rights_index_2024",
+          "who_obesity",
+          "iqair_air_pollution",
+          "global_state_of_democracy_indicators",
+          "gallup_world_happiness_index",
+          "countries_iso_codes",
+          "physical_activity_inactivity"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'fragile_state_index_2023', include 'year' in JOIN condition along with 'country' AND 'iso_code' to prevent Cartesian products across time."
+      },
+      "gallup_world_happiness_index": {
+        "entity_keys": [
+          "country",
+          "iso_code"
+        ],
+        "temporal_keys": [
+          "year"
+        ],
+        "related_tables": [
+          "annual_vacation_days",
+          "wb_findex_database",
+          "aon_medical_trend_rates_2024_25",
+          "fragile_state_index_2023",
+          "corruption_perceptions_index",
+          "environmental_vulnerability___notre_dame",
+          "freedom_house_indices",
+          "ituc_global_workers_rights_index_2024",
+          "who_obesity",
+          "iqair_air_pollution",
+          "global_state_of_democracy_indicators",
+          "countries_iso_codes",
+          "physical_activity_inactivity"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'gallup_world_happiness_index', include 'year' in JOIN condition along with 'country' AND 'iso_code' to prevent Cartesian products across time."
+      },
+      "global_state_of_democracy_indicators": {
+        "entity_keys": [
+          "country"
+        ],
+        "temporal_keys": [
+          "year"
+        ],
+        "related_tables": [
+          "annual_vacation_days",
+          "wb_findex_database",
+          "aon_medical_trend_rates_2024_25",
+          "fragile_state_index_2023",
+          "corruption_perceptions_index",
+          "environmental_vulnerability___notre_dame",
+          "freedom_house_indices",
+          "ituc_global_workers_rights_index_2024",
+          "iqair_air_pollution",
+          "gallup_world_happiness_index",
+          "countries_iso_codes"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'global_state_of_democracy_indicators', include 'year' in JOIN condition along with 'country' to prevent Cartesian products across time."
+      },
+      "iqair_air_pollution": {
+        "entity_keys": [
+          "country",
+          "iso_code"
+        ],
+        "temporal_keys": [
+          "year"
+        ],
+        "related_tables": [
+          "annual_vacation_days",
+          "wb_findex_database",
+          "aon_medical_trend_rates_2024_25",
+          "fragile_state_index_2023",
+          "corruption_perceptions_index",
+          "environmental_vulnerability___notre_dame",
+          "freedom_house_indices",
+          "ituc_global_workers_rights_index_2024",
+          "who_obesity",
+          "global_state_of_democracy_indicators",
+          "gallup_world_happiness_index",
+          "countries_iso_codes",
+          "physical_activity_inactivity"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'iqair_air_pollution', include 'year' in JOIN condition along with 'country' AND 'iso_code' to prevent Cartesian products across time."
+      },
+      "metadata": {
+        "entity_keys": [
+          "id"
+        ],
+        "temporal_keys": [
+          "created_at",
+          "updated_at"
+        ],
+        "related_tables": [
+          "global_state_of_democracy_indicators",
+          "countries_iso_codes"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'metadata', include 'created_at' AND 'updated_at' in JOIN condition along with 'id' to prevent Cartesian products across time."
+      },
+      "physical_activity_inactivity": {
+        "entity_keys": [
+          "iso_code"
+        ],
+        "temporal_keys": [
+          "year"
+        ],
+        "related_tables": [
+          "annual_vacation_days",
+          "wb_findex_database",
+          "aon_medical_trend_rates_2024_25",
+          "fragile_state_index_2023",
+          "corruption_perceptions_index",
+          "environmental_vulnerability___notre_dame",
+          "freedom_house_indices",
+          "ituc_global_workers_rights_index_2024",
+          "who_obesity",
+          "iqair_air_pollution",
+          "gallup_world_happiness_index",
+          "countries_iso_codes"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'physical_activity_inactivity', include 'year' in JOIN condition along with 'iso_code' to prevent Cartesian products across time."
+      },
+      "wb_findex_database": {
+        "entity_keys": [
+          "country",
+          "iso_code"
+        ],
+        "temporal_keys": [
+          "year"
+        ],
+        "related_tables": [
+          "annual_vacation_days",
+          "aon_medical_trend_rates_2024_25",
+          "fragile_state_index_2023",
+          "corruption_perceptions_index",
+          "environmental_vulnerability___notre_dame",
+          "freedom_house_indices",
+          "ituc_global_workers_rights_index_2024",
+          "who_obesity",
+          "iqair_air_pollution",
+          "global_state_of_democracy_indicators",
+          "gallup_world_happiness_index",
+          "countries_iso_codes",
+          "physical_activity_inactivity"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'wb_findex_database', include 'year' in JOIN condition along with 'country' AND 'iso_code' to prevent Cartesian products across time."
+      },
+      "who_obesity": {
+        "entity_keys": [
+          "iso_code"
+        ],
+        "temporal_keys": [
+          "year"
+        ],
+        "related_tables": [
+          "annual_vacation_days",
+          "wb_findex_database",
+          "aon_medical_trend_rates_2024_25",
+          "fragile_state_index_2023",
+          "corruption_perceptions_index",
+          "environmental_vulnerability___notre_dame",
+          "freedom_house_indices",
+          "ituc_global_workers_rights_index_2024",
+          "iqair_air_pollution",
+          "gallup_world_happiness_index",
+          "countries_iso_codes",
+          "physical_activity_inactivity"
+        ],
+        "join_warning": "\u26a0\ufe0f TEMPORAL DATA: When JOINing 'who_obesity', include 'year' in JOIN condition along with 'iso_code' to prevent Cartesian products across time."
+      }
+    },
+    "keywords": [
+      "corruption",
+      "environment",
+      "health",
+      "democracy",
+      "happiness",
+      "obesity",
+      "pollution",
+      "vacation",
+      "workplace rights",
+      "economic trends",
+      "social indicators",
+      "global rankings",
+      "well-being",
+      "public health",
+      "inequality"
+    ],
+    "themes": [
+      "Global Well-being",
+      "Governance and Corruption",
+      "Environmental Sustainability",
+      "Health and Lifestyle",
+      "Economic and Social Indicators",
+      "International Comparisons",
+      "Public Policy Analysis"
+    ],
+    "use_cases": [
+      "Compare happiness indices across countries to identify factors contributing to national well-being.",
+      "Analyze correlations between corruption perceptions and economic development metrics.",
+      "Track environmental vulnerability trends using Notre Dame Index data over time.",
+      "Assess healthcare cost trends using Aon Medical Trend Rates for global risk management.",
+      "Examine the relationship between physical activity levels and obesity rates by region.",
+      "Evaluate labor rights standards using ITUC Global Workers Rights Index data.",
+      "Compare fragile state indices with freedom house ratings to assess democratic resilience."
+    ]
+  },
+  "tables": [
+    {
+      "name": "annual_vacation_days",
+      "schema": {
+        "columns": {
+          "idx": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "minimum_total_paid_leave_days_per_year": {
+            "type": "DECIMAL(10, 2)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "legally_required_minimum_paid_vacation_days_per_year": {
+            "type": "DECIMAL(10, 2)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "legally_required_paid_public_holidays_per_year": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "additional_details": {
+            "type": "TEXT",
+            "nullable": true,
+            "primary_key": false
+          },
+          "column_7": {
+            "type": "TEXT",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 189,
+      "description": "In the majority of nations, including all industrialised nations except the United States, advances in employee relations have seen the introduction of statutory agreements for minimum employee leave from work\u2014that is the amount of entitlement to paid vacation and public holidays. Companies may offer contractually more time. Companies and the law may also differ as to whether public holidays are counted as part of the minimum leave. Disparities in national minimums are still subject of debate regarding work-life balance and perceived differences between nations. These numbers usually refer to full-time employment \u2013 part-time workers may get a reduced number of days. In most countries, public holidays are paid and usually not considered part of the annual leave. Also, in most countries there are additional paid leave benefits such as parental leave and sick leave that are not listed here.",
+      "keywords": [
+        "annual_vacation_days"
+      ],
+      "trigger_words": [
+        "annual_vacation_days"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "annualvacationdays",
+        "annual_vacation_days",
+        "ANNUAL_VACATION_DAYS",
+        "Annual Vacation Days"
+      ],
+      "analyzed_at": "2025-11-04T18:50:08.938751",
+      "llm_enhanced": true,
+      "title": "Annual Vacation Days",
+      "source": "https://worldpopulationreview.com/country-rankings/average-vacation-days-by-country",
+      "creator": "World Population Review (sourced from wiki)",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "idx": [
+            1,
+            2,
+            3
+          ],
+          "country": [
+            "Iran",
+            "Kiribati",
+            "Burkina Faso"
+          ],
+          "iso_code": [
+            "IRN",
+            "KIR",
+            "BFA"
+          ],
+          "minimum_total_paid_leave_days_per_year": [
+            "53.00",
+            "46.00",
+            "45.00"
+          ],
+          "legally_required_minimum_paid_vacation_days_per_year": [
+            "26.00",
+            "30.00",
+            "30.00"
+          ],
+          "legally_required_paid_public_holidays_per_year": [
+            27,
+            16,
+            15
+          ],
+          "additional_details": [
+            "The annual paid leave entitlement is one month, including four Fridays. But the work week in Iran is six days, and the total number of weekends is half of most other countries.",
+            "For each completed year of service, an employee is entitled to 30 days of paid annual leave, 20 days of paid sick leave, and 3 days of paid compassionate leave. An employee is entitled to be absent from their employment (with pay) on a day designated by law to be a public holiday.",
+            "The employee has a right to a paid leave chargeable to the employer, at 2.5 calendar days per month of effective service. Every employee is also entitled to 15 paid public holidays."
+          ],
+          "column_7": [
+            "",
+            "",
+            ""
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "aon_medical_trend_rates_2024_25",
+      "schema": {
+        "columns": {
+          "idx": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "year": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "general_inflation_rate": {
+            "type": "DECIMAL(10, 2)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "gross_medical_trend": {
+            "type": "DECIMAL(10, 2)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "net_medical_trend": {
+            "type": "DECIMAL(10, 2)",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 224,
+      "description": "Aon\u2019s Global Medical Trend Rates Report are produced annually and provide estimated medical trend rate forecasts for over 100 countries and locations around the world. Aon professionals are asked for their insights on how they expect medical rates to change, based on their consultations with clients and the carriers represented in their medical plan portfolio. These Aon offices broker, administer or otherwise advise on employer-sponsored medical plans throughout the world. Data is provided for general inflation rates, gross medical trend rates (which combine medical inflation and utilisation impacts) and net medical trend rates which is the difference between the two. Blanks and n/a indicate that data is not available for that country. Trend data is provided for the previous year and for the year of the report.",
+      "keywords": [
+        "aon_medical_trend_rates_2024_25"
+      ],
+      "trigger_words": [
+        "aon_medical_trend_rates_2024_25"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "aonmedicaltrendrates202425",
+        "AON_MEDICAL_TREND_RATES_2024_25",
+        "aon_medical_trend_rates_2024_25",
+        "Aon Medical Trend Rates 2024 25"
+      ],
+      "analyzed_at": "2025-11-04T18:50:09.371255",
+      "llm_enhanced": true,
+      "title": "Aon Medical Trend Rates 2024-25",
+      "source": "https://www.aon.com/en/insights/reports/the-global-medical-trend-rates-report",
+      "creator": "Aon - Global Medical Trends Report 2025",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "idx": [
+            1,
+            2,
+            3
+          ],
+          "country": [
+            "Canada",
+            "United States",
+            "Australia"
+          ],
+          "iso_code": [
+            "CAN",
+            "USA",
+            "AUS"
+          ],
+          "year": [
+            2024,
+            2024,
+            2024
+          ],
+          "general_inflation_rate": [
+            "2.40",
+            "2.30",
+            "3.20"
+          ],
+          "gross_medical_trend": [
+            "5.00",
+            "8.00",
+            "4.20"
+          ],
+          "net_medical_trend": [
+            "2.60",
+            "5.70",
+            "1.00"
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "corruption_perceptions_index",
+      "schema": {
+        "columns": {
+          "idx": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "year": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "corruption_perception_index": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 194,
+      "description": "The Corruption Perception Index ranks 180 countries and territories worldwide by their perceived levels of public sector corruption. The results are given on a scale of 0 (highly corrupt) to 100 (very clean).",
+      "keywords": [
+        "corruption_perceptions_index"
+      ],
+      "trigger_words": [
+        "corruption_perceptions_index"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "CORRUPTION_PERCEPTIONS_INDEX",
+        "corruption_perceptions_index",
+        "Corruption Perceptions Index",
+        "corruptionperceptionsindex"
+      ],
+      "analyzed_at": "2025-11-04T18:50:09.795187",
+      "llm_enhanced": true,
+      "title": "Corruption Perceptions Index",
+      "source": "Transparency International",
+      "creator": "https://www.transparency.org/en/cpi/2024/index/ssd",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "idx": [
+            1,
+            2,
+            3
+          ],
+          "country": [
+            "Afghanistan",
+            "Albania",
+            "Algeria"
+          ],
+          "iso_code": [
+            "AFG",
+            "ALB",
+            "DZA"
+          ],
+          "year": [
+            2024,
+            2024,
+            2024
+          ],
+          "corruption_perception_index": [
+            24,
+            36,
+            33
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "countries_iso_codes",
+      "schema": {
+        "columns": {
+          "id": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "iso_digit": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "french__alternative_name": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 249,
+      "description": "This table stores standardized country names, their associated ISO codes, and alternative French names for international identification and multilingual reference purposes.",
+      "keywords": [
+        "ISO codes",
+        "country codes",
+        "international standards",
+        "country identification",
+        "geopolitical data",
+        "two-letter codes",
+        "three-digit codes",
+        "country names",
+        "french alternative names",
+        "global reference data",
+        "territorial identifiers",
+        "standardized country lists",
+        "international country codes",
+        "geographic identifiers"
+      ],
+      "trigger_words": [
+        "country ISO code",
+        "what is the ISO code for France",
+        "list of country codes",
+        "alternative French name for Germany",
+        "three-digit country code",
+        "two-letter country abbreviation",
+        "country with ISO code AFG",
+        "find country name by code",
+        "ISO code for United Arab Emirates",
+        "country name for code ARG",
+        "French name for country",
+        "country identification standards",
+        "how to identify countries internationally",
+        "standard country code list",
+        "country code lookup",
+        "geopolitical reference data",
+        "international territory identifiers"
+      ],
+      "field_descriptions": {
+        "id": "Unique integer identifier for each record in the table",
+        "country": "Official English name of the country or territory, with some entries containing additional descriptors (e.g., 'Islamic Republic of Afghanistan')",
+        "iso_digit": "Three-digit numerical code assigned by the ISO standard for country identification (ranges 4-999)",
+        "iso_code": "Two-letter alphabetical code assigned by the ISO standard for country identification (e.g., 'ABW' for Aruba)",
+        "french__alternative_name": "Official French name used as an alternative reference for the country or territory"
+      },
+      "field_names_readable": {
+        "id": "Record Identifier",
+        "country": "Country Name",
+        "iso_digit": "ISO Digit Code",
+        "iso_code": "ISO Code",
+        "french__alternative_name": "French Alternative Name"
+      },
+      "field_translations": {
+        "id": "Unique numerical identifier for each country entry",
+        "country": "Official English name of the country or territory",
+        "iso_digit": "Three-digit numerical code assigned by the ISO standard for country identification",
+        "iso_code": "Two-letter alphabetical code assigned by the ISO standard for country identification",
+        "french__alternative_name": "Official French name used as an alternative reference for the country or territory"
+      },
+      "alternative_names": [
+        "COUNTRIES_ISO_CODES",
+        "Countries Iso Codes",
+        "countries_iso_codes",
+        "countriesisocodes"
+      ],
+      "analyzed_at": "2025-11-04T19:39:36.845819",
+      "llm_enhanced": true,
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "id": [
+            1,
+            2,
+            3
+          ],
+          "country": [
+            "Aruba",
+            "Afghanistan",
+            "Angola"
+          ],
+          "iso_digit": [
+            533,
+            4,
+            24
+          ],
+          "iso_code": [
+            "ABW",
+            "AFG",
+            "AGO"
+          ],
+          "french__alternative_name": [
+            "Aruba",
+            "Islamic Republic of Afghanistan",
+            "Republic of Angola"
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "environmental_vulnerability___notre_dame",
+      "schema": {
+        "columns": {
+          "idx": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "year": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "gdp_rank": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "ndgain_rank": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "ndgain_score": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "nd_vulnerabiility_score": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "nd_readiness_score": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 147,
+      "description": "This table contains environmental vulnerability data for countries, including rankings and scores from the Notre Dame Global Adaptation Index (ND-GAIN). It provides metrics on vulnerability, readiness, and adaptation capacity for nations worldwide, with data spanning multiple years.",
+      "keywords": [
+        "environmental vulnerability",
+        "notre dame index",
+        "country rankings",
+        "environmental risk scores",
+        "nd-gain data",
+        "adaptation capacity",
+        "global vulnerability metrics",
+        "country readiness scores",
+        "environmental preparedness",
+        "notre dame university data",
+        "environmental resilience",
+        "national vulnerability index",
+        "climate adaptation scores",
+        "country environmental metrics"
+      ],
+      "trigger_words": [
+        "what countries have the highest environmental vulnerability",
+        "how does a country's readiness score compare",
+        "which nations rank highest in adaptation capacity",
+        "what is the nd-gain score for a specific country",
+        "how does environmental vulnerability vary by region",
+        "what are the top countries in environmental preparedness",
+        "how do vulnerability scores correlate with gdp",
+        "which countries have the lowest readiness scores",
+        "how does environmental vulnerability change over time",
+        "what are the key factors in nd-gain rankings",
+        "what is the range of nd-readiness scores",
+        "which countries are most vulnerable to climate risks",
+        "how does the ndgain score impact adaptation planning"
+      ],
+      "field_descriptions": {
+        "idx": "Unique integer identifier for each record in the table",
+        "country": "Name of the country being assessed, stored as a string",
+        "iso_code": "ISO 3166-1 alpha-3 country code (3-letter abbreviation)",
+        "year": "Year of data collection, represented as an integer",
+        "gdp_rank": "Categorical GDP ranking (e.g., 'Upper', 'Middle', 'Lower') based on economic status",
+        "ndgain_rank": "Integer rank in the Notre Dame Global Adaptation Index (ND-GAIN)",
+        "ndgain_score": "Decimal score (0-100) from ND-GAIN, higher values indicate better adaptation capacity",
+        "nd_vulnerabiility_score": "Decimal score (0-1) representing environmental vulnerability, higher values indicate greater vulnerability",
+        "nd_readiness_score": "Decimal score (0-1) measuring a country's preparedness for climate risks, higher values indicate better readiness"
+      },
+      "field_names_readable": {
+        "idx": "Index",
+        "country": "Country",
+        "iso_code": "ISO Code",
+        "year": "Year",
+        "gdp_rank": "GDP Rank",
+        "ndgain_rank": "ND-Gain Rank",
+        "ndgain_score": "ND-Gain Score",
+        "nd_vulnerabiility_score": "ND Vulnerability Score",
+        "nd_readiness_score": "ND Readiness Score"
+      },
+      "field_translations": {
+        "idx": "Unique numerical identifier for each data record",
+        "country": "Full name of the nation being assessed",
+        "iso_code": "International Organization for Standardization country code",
+        "year": "Year the data was recorded",
+        "gdp_rank": "Economic classification based on gross domestic product",
+        "ndgain_rank": "Position in the Notre Dame Global Adaptation Index ranking",
+        "ndgain_score": "Quantitative measure of a country's adaptation capacity to climate change",
+        "nd_vulnerabiility_score": "Numerical representation of a country's susceptibility to environmental risks",
+        "nd_readiness_score": "Measure of a nation's preparedness to address climate-related challenges"
+      },
+      "alternative_names": [
+        "Environmental Vulnerability   Notre Dame",
+        "environmentalvulnerabilitynotredame",
+        "ENVIRONMENTAL_VULNERABILITY___NOTRE_DAME",
+        "environmental_vulnerability___notre_dame"
+      ],
+      "analyzed_at": "2025-11-04T19:16:55.954063",
+      "llm_enhanced": true,
+      "title": "Environmental Vulnerability Notre Dame",
+      "source": "https://gain-new.crc.nd.edu/ranking/vulnerability",
+      "creator": "Notre Dame University",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "idx": [
+            1,
+            2,
+            3
+          ],
+          "country": [
+            "Singapore",
+            "Denmark",
+            "Norway"
+          ],
+          "iso_code": [
+            "SGP",
+            "DNK",
+            "NOR"
+          ],
+          "year": [
+            2023,
+            2023,
+            2023
+          ],
+          "gdp_rank": [
+            "Upper",
+            "Upper",
+            "Upper"
+          ],
+          "ndgain_rank": [
+            6,
+            4,
+            1
+          ],
+          "ndgain_score": [
+            "70.800",
+            "72.700",
+            "76.800"
+          ],
+          "nd_vulnerabiility_score": [
+            "0.389",
+            "0.347",
+            "0.256"
+          ],
+          "nd_readiness_score": [
+            "0.804",
+            "0.802",
+            "0.791"
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "fragile_state_index_2023",
+      "schema": {
+        "columns": {
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": false,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "year": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "ranking": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "total": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "s1_demographic_pressures": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "s2_refugees_and_internally_displaced_persons": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "c3_group_grievance": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "e3_human_flight_and_brain_drain": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "e2_economic_inequality": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "e1_economy": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "p1_state_legitimacy": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "p2_public_services": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "p3_human_rights_and_rule_of_law": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "c1_security_apparatus": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "c2_factionalized_elites": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "x1_external_intervention": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 179,
+      "description": "An annual ranking of countries based on their vulnerability to collapse due to various pressures.\u00a0It is calculated by the Fund for Peace using a proprietary method called the Conflict Assessment System Tool (CAST), which assesses 12 key indicators.\u00a0These indicators, ranging from social to economic to political, are rated on a scale of 0 to 10, with 0 being the lowest intensity and 10 the highest. More information about each of the indicators is available on this webpage - https://fragilestatesindex.org/indicators/\u00a0",
+      "keywords": [
+        "fragile_state_index_2023"
+      ],
+      "trigger_words": [
+        "fragile_state_index_2023"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "fragilestateindex2023",
+        "FRAGILE_STATE_INDEX_2023",
+        "fragile_state_index_2023",
+        "Fragile State Index 2023"
+      ],
+      "analyzed_at": "2025-11-04T19:32:44.108459",
+      "llm_enhanced": true,
+      "title": "Fragile State Index",
+      "source": "https://fragilestatesindex.org/excel/",
+      "creator": "The Fund for Peace",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "country": [
+            "Afghanistan",
+            "Albania",
+            "Algeria"
+          ],
+          "iso_code": [
+            "AFG",
+            "ALB",
+            "DZA"
+          ],
+          "year": [
+            2023,
+            2023,
+            2023
+          ],
+          "ranking": [
+            6,
+            121,
+            83
+          ],
+          "total": [
+            "106.600",
+            "56.800",
+            "70.000"
+          ],
+          "s1_demographic_pressures": [
+            "9.200",
+            "4.100",
+            "5.000"
+          ],
+          "s2_refugees_and_internally_displaced_persons": [
+            "8.600",
+            "2.800",
+            "6.200"
+          ],
+          "c3_group_grievance": [
+            "8.300",
+            "3.500",
+            "7.000"
+          ],
+          "e3_human_flight_and_brain_drain": [
+            "8.500",
+            "8.500",
+            "5.100"
+          ],
+          "e2_economic_inequality": [
+            "8.200",
+            "2.900",
+            "5.200"
+          ],
+          "e1_economy": [
+            "9.600",
+            "6.100",
+            "6.200"
+          ],
+          "p1_state_legitimacy": [
+            "9.400",
+            "5.000",
+            "7.600"
+          ],
+          "p2_public_services": [
+            "10.000",
+            "3.800",
+            "5.000"
+          ],
+          "p3_human_rights_and_rule_of_law": [
+            "8.700",
+            "3.600",
+            "6.900"
+          ],
+          "c1_security_apparatus": [
+            "9.700",
+            "4.800",
+            "5.800"
+          ],
+          "c2_factionalized_elites": [
+            "8.700",
+            "6.200",
+            "6.900"
+          ],
+          "x1_external_intervention": [
+            "7.700",
+            "5.500",
+            "3.100"
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "freedom_house_indices",
+      "schema": {
+        "columns": {
+          "idx": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "region": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "ct": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "edition": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "status": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "pr_rating": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "cl_rating": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "a1": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "a2": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "a3": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "a": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "b1": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "b2": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "b3": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "b4": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "b": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "c1": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "c2": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "c3": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "c": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "add_q": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "pr": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "d1": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "d2": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "d3": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "d4": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "d": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "e1": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "e2": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "e3": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "e": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "f1": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "f2": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "f3": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "f4": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "f": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "g1": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "g2": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "g3": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "g4": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "g": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "cl": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "total": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 1258,
+      "description": "Africa, the Americas, Asia-Pacific, Eurasia, Europe, and the Middle East. Prior to the 2022 edition, the countries of North Africa were grouped with the Middle East rather than the rest of Africa. Data is provided for 2020-2025 inclusive - more is available from the freedom house website.",
+      "keywords": [
+        "freedom_house_indices"
+      ],
+      "trigger_words": [
+        "freedom_house_indices"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "freedom_house_indices",
+        "FREEDOM_HOUSE_INDICES",
+        "freedomhouseindices",
+        "Freedom House Indices"
+      ],
+      "analyzed_at": "2025-11-04T18:53:56.063169",
+      "llm_enhanced": true,
+      "title": "Freedom House Indices",
+      "source": "https://freedomhouse.org/report/freedom-world",
+      "creator": "Freedom House",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "idx": [
+            1,
+            2,
+            3
+          ],
+          "country": [
+            "Abkhazia",
+            "Afghanistan",
+            "Albania"
+          ],
+          "iso_code": [
+            "ABK",
+            "AFG",
+            "ALB"
+          ],
+          "region": [
+            "Eurasia",
+            "Asia",
+            "Europe"
+          ],
+          "ct": [
+            "t",
+            "c",
+            "c"
+          ],
+          "edition": [
+            2025,
+            2025,
+            2025
+          ],
+          "status": [
+            "PF",
+            "NF",
+            "PF"
+          ],
+          "pr_rating": [
+            5,
+            7,
+            3
+          ],
+          "cl_rating": [
+            5,
+            7,
+            3
+          ],
+          "a1": [
+            2,
+            0,
+            3
+          ],
+          "a2": [
+            2,
+            0,
+            3
+          ],
+          "a3": [
+            1,
+            0,
+            3
+          ],
+          "a": [
+            5,
+            0,
+            9
+          ],
+          "b1": [
+            2,
+            0,
+            3
+          ],
+          "b2": [
+            3,
+            0,
+            3
+          ],
+          "b3": [
+            2,
+            0,
+            3
+          ],
+          "b4": [
+            1,
+            0,
+            3
+          ],
+          "b": [
+            8,
+            0,
+            12
+          ],
+          "c1": [
+            1,
+            0,
+            3
+          ],
+          "c2": [
+            1,
+            1,
+            2
+          ],
+          "c3": [
+            2,
+            0,
+            2
+          ],
+          "c": [
+            4,
+            1,
+            7
+          ],
+          "add_q": [
+            0,
+            0,
+            0
+          ],
+          "pr": [
+            17,
+            1,
+            28
+          ],
+          "d1": [
+            2,
+            0,
+            2
+          ],
+          "d2": [
+            2,
+            0,
+            4
+          ],
+          "d3": [
+            1,
+            0,
+            3
+          ],
+          "d4": [
+            3,
+            0,
+            4
+          ],
+          "d": [
+            8,
+            0,
+            13
+          ],
+          "e1": [
+            3,
+            1,
+            3
+          ],
+          "e2": [
+            1,
+            1,
+            3
+          ],
+          "e3": [
+            1,
+            1,
+            2
+          ],
+          "e": [
+            5,
+            3,
+            8
+          ],
+          "f1": [
+            1,
+            0,
+            3
+          ],
+          "f2": [
+            1,
+            0,
+            2
+          ],
+          "f3": [
+            1,
+            0,
+            2
+          ],
+          "f4": [
+            1,
+            0,
+            3
+          ],
+          "f": [
+            4,
+            0,
+            10
+          ],
+          "g1": [
+            1,
+            0,
+            3
+          ],
+          "g2": [
+            1,
+            1,
+            2
+          ],
+          "g3": [
+            2,
+            0,
+            2
+          ],
+          "g4": [
+            1,
+            1,
+            2
+          ],
+          "g": [
+            5,
+            2,
+            9
+          ],
+          "cl": [
+            22,
+            5,
+            40
+          ],
+          "total": [
+            39,
+            6,
+            68
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "gallup_world_happiness_index",
+      "schema": {
+        "columns": {
+          "idx": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "year": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "ranking": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "happiness_score": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "log_gdp_per_capita": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "social_support": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "healthy_life_expectancy": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "freedom_to_make_life_choices": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "generosity": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "perceptions_of_corruption": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "dystopia_and_residual": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 147,
+      "description": "The World Poll survey includes more than 100 global questions as well as region-specific items. Gallup asks residents from Australia to Zimbabwe the same questions, every time, in the same way. This makes it possible to trend data from year to year and make direct country comparisons. Gallup also utilise data from many other international, national, regional, and other datasets which are generally available for public use. The index comprises seven component scores being GDP per capita, Social support, Healthy life expectancy, Freedom to make life choices, Generosity, Perceptions of corruption, and Dystopia + residual, the sum of which gives the total value of the index,",
+      "keywords": [
+        "gallup_world_happiness_index"
+      ],
+      "trigger_words": [
+        "gallup_world_happiness_index"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "gallupworldhappinessindex",
+        "GALLUP_WORLD_HAPPINESS_INDEX",
+        "Gallup World Happiness Index",
+        "gallup_world_happiness_index"
+      ],
+      "analyzed_at": "2025-11-04T18:53:56.724774",
+      "llm_enhanced": true,
+      "title": "Gallup World Happiness Index",
+      "source": "https://data.worldhappiness.report/table",
+      "creator": "Gallup International",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "idx": [
+            1,
+            2,
+            3
+          ],
+          "year": [
+            2024,
+            2024,
+            2024
+          ],
+          "ranking": [
+            1,
+            2,
+            3
+          ],
+          "country": [
+            "Finland",
+            "Denmark",
+            "Iceland"
+          ],
+          "iso_code": [
+            "FIN",
+            "DNK",
+            "ISL"
+          ],
+          "happiness_score": [
+            "7.736",
+            "7.521",
+            "7.515"
+          ],
+          "log_gdp_per_capita": [
+            "1.749",
+            "1.825",
+            "1.799"
+          ],
+          "social_support": [
+            "1.783",
+            "1.748",
+            "1.840"
+          ],
+          "healthy_life_expectancy": [
+            "0.824",
+            "0.820",
+            "0.873"
+          ],
+          "freedom_to_make_life_choices": [
+            "0.986",
+            "0.955",
+            "0.971"
+          ],
+          "generosity": [
+            "0.110",
+            "0.150",
+            "0.201"
+          ],
+          "perceptions_of_corruption": [
+            "0.502",
+            "0.488",
+            "0.173"
+          ],
+          "dystopia_and_residual": [
+            "1.782",
+            "1.535",
+            "1.659"
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "global_state_of_democracy_indicators",
+      "schema": {
+        "columns": {
+          "id": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "year": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "country_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "representative_government": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "clean_elections": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "inclusive_suffrage": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "free_political_parties": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "elected_government": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "effective_parliament": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "local_democracy": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "civil_rights_and_liberties": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "access_to_justice": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "civil_liberties": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "freedom_of_expression": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "freedom_of_press": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "freedom_of_association_and_assembly": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "freedom_of_religion": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "freedom_of_movement": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "basic_welfare": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "political_equality": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "social_group_equality": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "economic_equality": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "gender_equality": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "rule_of_law": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "judicial_independence": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "absence_of_corruption": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "predictable_enforcement": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "personal_integrity_and_security": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "participatory_engagement": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "civil_society_participation": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "civic_engagement": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "electoral_participation": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "direct_dem_est": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 1211,
+      "description": "The Global State of Democracy Indices (GSoD Indices) measure democratic trends at the country, regional and global levels across a broad range of indicators of democratic performance. They do not provide a single index of democracy. They include data for 174 countries across the globe, and are based on well over one hundred individual indicators from more than 20 source data sets collected by various scholars and organizations using different types of sources: expert surveys, standards-based coding by research groups and analysts, observational data and composite measures. The Varieties of Democracy project contributes almost half of the indicators used in the GSoD Indices. The GSoD Indices provide scores per country per year across 30 indices. The data coverage begins for many countries in 1975, and is updated annually. All scoring runs from 0 to 1, with 0 representing the lowest achievement in the whole sample and 1 the highest. Data is provided from 2018.",
+      "keywords": [
+        "global_state_of_democracy_indicators"
+      ],
+      "trigger_words": [
+        "global_state_of_democracy_indicators"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "GLOBAL_STATE_OF_DEMOCRACY_INDICATORS",
+        "Global State Of Democracy Indicators",
+        "globalstateofdemocracyindicators",
+        "global_state_of_democracy_indicators"
+      ],
+      "analyzed_at": "2025-11-04T18:53:57.193007",
+      "llm_enhanced": true,
+      "title": "Global State of Democracy Indicators",
+      "source": "https://www.idea.int/democracytracker/about-the-gsod-indices",
+      "creator": "International IDEA",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "id": [
+            1,
+            2,
+            3
+          ],
+          "year": [
+            2024,
+            2024,
+            2024
+          ],
+          "country_code": [
+            "AFG",
+            "ALB",
+            "DZA"
+          ],
+          "country": [
+            "Afghanistan",
+            "Albania",
+            "Algeria"
+          ],
+          "representative_government": [
+            "0.000",
+            "0.601",
+            "0.374"
+          ],
+          "clean_elections": [
+            "0.000",
+            "0.546",
+            "0.416"
+          ],
+          "inclusive_suffrage": [
+            "0.000",
+            "0.947",
+            "0.861"
+          ],
+          "free_political_parties": [
+            "0.198",
+            "0.623",
+            "0.404"
+          ],
+          "elected_government": [
+            "0.000",
+            "0.771",
+            "0.509"
+          ],
+          "effective_parliament": [
+            "0.000",
+            "0.592",
+            "0.407"
+          ],
+          "local_democracy": [
+            "0.000",
+            "0.574",
+            "0.021"
+          ],
+          "civil_rights_and_liberties": [
+            "0.095",
+            "0.609",
+            "0.436"
+          ],
+          "access_to_justice": [
+            "0.163",
+            "0.616",
+            "0.436"
+          ],
+          "civil_liberties": [
+            "0.214",
+            "0.692",
+            "0.404"
+          ],
+          "freedom_of_expression": [
+            "0.103",
+            "0.625",
+            "0.401"
+          ],
+          "freedom_of_press": [
+            "0.272",
+            "0.527",
+            "0.386"
+          ],
+          "freedom_of_association_and_assembly": [
+            "0.222",
+            "0.663",
+            "0.343"
+          ],
+          "freedom_of_religion": [
+            "0.096",
+            "1.000",
+            "0.342"
+          ],
+          "freedom_of_movement": [
+            "0.269",
+            "0.849",
+            "0.556"
+          ],
+          "basic_welfare": [
+            "0.336",
+            "0.617",
+            "0.587"
+          ],
+          "political_equality": [
+            "0.040",
+            "0.586",
+            "0.507"
+          ],
+          "social_group_equality": [
+            "0.037",
+            "0.596",
+            "0.502"
+          ],
+          "economic_equality": [
+            "0.157",
+            "0.498",
+            "0.544"
+          ],
+          "gender_equality": [
+            "0.072",
+            "0.683",
+            "0.480"
+          ],
+          "rule_of_law": [
+            "0.079",
+            "0.495",
+            "0.360"
+          ],
+          "judicial_independence": [
+            "0.174",
+            "0.550",
+            "0.323"
+          ],
+          "absence_of_corruption": [
+            "0.359",
+            "0.400",
+            "0.402"
+          ],
+          "predictable_enforcement": [
+            "0.087",
+            "0.512",
+            "0.386"
+          ],
+          "personal_integrity_and_security": [
+            "0.144",
+            "0.643",
+            "0.421"
+          ],
+          "participatory_engagement": [
+            "0.099",
+            "0.561",
+            "0.437"
+          ],
+          "civil_society_participation": [
+            "0.149",
+            "0.535",
+            "0.413"
+          ],
+          "civic_engagement": [
+            "0.301",
+            "0.629",
+            "0.625"
+          ],
+          "electoral_participation": [
+            "0.000",
+            "0.684",
+            "0.371"
+          ],
+          "direct_dem_est": [
+            "0.000",
+            "0.052",
+            "0.099"
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "iqair_air_pollution",
+      "schema": {
+        "columns": {
+          "idx": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "year": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "air_pollution": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "population": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 966,
+      "description": "Country level pollution based on annual average PM2.5 concentration (\u03bcg/m\u00b3). Therefore high score is a poor result.",
+      "keywords": [
+        "iqair_air_pollution"
+      ],
+      "trigger_words": [
+        "iqair_air_pollution"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "iqair_air_pollution",
+        "iqairairpollution",
+        "Iqair Air Pollution",
+        "IQAIR_AIR_POLLUTION"
+      ],
+      "analyzed_at": "2025-11-04T18:53:57.801722",
+      "llm_enhanced": true,
+      "title": "IQAir Air Pollution",
+      "source": "https://www.iqair.com/gb/world-most-polluted-countries",
+      "creator": "IQ Air",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "idx": [
+            1,
+            2,
+            3
+          ],
+          "country": [
+            "Chad",
+            "Bangladesh",
+            "Pakistan"
+          ],
+          "iso_code": [
+            "TCD",
+            "BGD",
+            "PAK"
+          ],
+          "year": [
+            "2024",
+            "2024",
+            "2024"
+          ],
+          "air_pollution": [
+            "91.800",
+            "78.000",
+            "73.700"
+          ],
+          "population": [
+            "9999999.999",
+            "9999999.999",
+            "9999999.999"
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "ituc_global_workers_rights_index_2024",
+      "schema": {
+        "columns": {
+          "idx": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "ituc_global_workers_rights_rating": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 151,
+      "description": "Sourced from pages 16-17 by ChatGPT",
+      "keywords": [
+        "ituc_global_workers_rights_index_2024"
+      ],
+      "trigger_words": [
+        "ituc_global_workers_rights_index_2024"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "Ituc Global Workers Rights Index 2024",
+        "ituc_global_workers_rights_index_2024",
+        "itucglobalworkersrightsindex2024",
+        "ITUC_GLOBAL_WORKERS_RIGHTS_INDEX_2024"
+      ],
+      "analyzed_at": "2025-11-04T18:53:58.210349",
+      "llm_enhanced": true,
+      "title": "ITUC Global Workers Rights Index 2024",
+      "source": "//www.ituc-csi.org/IMG/pdf/2024_ituc_global_rights_index_en.pdf?31226/ce28bb2139c2fe0d4e5f0a36d726ac7334d1c2d9be8b29dd88b4d2b9d89f5654",
+      "creator": "ITUC",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "idx": [
+            1,
+            2,
+            3
+          ],
+          "country": [
+            "Afghanistan",
+            "Albania",
+            "Algeria"
+          ],
+          "iso_code": [
+            "AFG",
+            "ALB",
+            "DZA"
+          ],
+          "ituc_global_workers_rights_rating": [
+            6,
+            3,
+            5
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "metadata",
+      "schema": {
+        "columns": {
+          "id": {
+            "type": "TEXT",
+            "nullable": false,
+            "primary_key": 1
+          },
+          "title": {
+            "type": "TEXT",
+            "nullable": false,
+            "primary_key": 0
+          },
+          "tablename": {
+            "type": "TEXT",
+            "nullable": false,
+            "primary_key": 0
+          },
+          "creator": {
+            "type": "TEXT",
+            "nullable": false,
+            "primary_key": 0
+          },
+          "source": {
+            "type": "TEXT",
+            "nullable": false,
+            "primary_key": 0
+          },
+          "description": {
+            "type": "TEXT",
+            "nullable": true,
+            "primary_key": 0
+          },
+          "created_at": {
+            "type": "TEXT",
+            "nullable": true,
+            "primary_key": 0
+          },
+          "updated_at": {
+            "type": "TEXT",
+            "nullable": true,
+            "primary_key": 0
+          }
+        }
+      },
+      "row_count": 14,
+      "description": "This table catalogs metadata for various datasets, storing information about their titles, sources, creators, descriptions, and timestamps. It serves as a registry of data tables available in the database, enabling users to discover and understand the origin and content of each dataset.",
+      "keywords": [
+        "dataset metadata",
+        "data catalog",
+        "table documentation",
+        "data sources",
+        "dataset descriptions",
+        "creator information",
+        "timestamp tracking",
+        "data provenance",
+        "metadata repository",
+        "dataset registry",
+        "data lineage",
+        "source attribution",
+        "dataset timestamps",
+        "metadata management",
+        "catalog information"
+      ],
+      "trigger_words": [
+        "what datasets are available",
+        "who created this dataset",
+        "when was the data last updated",
+        "what is the source of this data",
+        "describe the dataset",
+        "find dataset creator",
+        "dataset creation date",
+        "data source information",
+        "list available datasets",
+        "dataset documentation",
+        "metadata for dataset",
+        "find dataset description",
+        "when was dataset created",
+        "what organization published this",
+        "dataset provenance information"
+      ],
+      "alternative_names": [
+        "metadata",
+        "METADATA"
+      ],
+      "analyzed_at": "2025-10-31T12:49:33.409648",
+      "llm_enhanced": true,
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "id": [
+            "annual-vacation-days",
+            "aon-medical-trend-rates-2024-25",
+            "cancer-incidence"
+          ],
+          "title": [
+            "Annual Vacation Days",
+            "Aon Medical Trend Rates 2024-25",
+            "Cancer Incidence"
+          ],
+          "tablename": [
+            "annual_vacation_days",
+            "aon_medical_trend_rates_2024_25",
+            "cancer_incidence"
+          ],
+          "creator": [
+            "World Population Review (sourced from wiki)",
+            "Aon - Global Medical Trends Report 2025",
+            "WORLD HEALTH ORGANIZATION 2022"
+          ],
+          "source": [
+            "https://worldpopulationreview.com/country-rankings/average-vacation-days-by-country",
+            "https://www.aon.com/en/insights/reports/the-global-medical-trend-rates-report",
+            "https://www.wcrf.org/preventing-cancer/cancer-statistics/global-cancer-data-by-country/#global-cancer-incidence-both-sexes"
+          ],
+          "description": [
+            "In the majority of nations, including all industrialised nations except the United States, advances in employee relations have seen the introduction of statutory agreements for minimum employee leave from work\u2014that is the amount of entitlement to paid vacation and public holidays. Companies may offer contractually more time. Companies and the law may also differ as to whether public holidays are counted as part of the minimum leave. Disparities in national minimums are still subject of debate regarding work-life balance and perceived differences between nations. These numbers usually refer to full-time employment \u2013 part-time workers may get a reduced number of days. In most countries, public holidays are paid and usually not considered part of the annual leave. Also, in most countries there are additional paid leave benefits such as parental leave and sick leave that are not listed here.",
+            "Aon\u2019s Global Medical Trend Rates Report are produced annually and provide estimated medical trend rate forecasts for over 100 countries and locations around the world. Aon professionals are asked for their insights on how they expect medical rates to change, based on their consultations with clients and the carriers represented in their medical plan portfolio. These Aon offices broker, administer or otherwise advise on employer-sponsored medical plans throughout the world. Data is provided for general inflation rates, gross medical trend rates (which combine medical inflation and utilisation impacts) and net medical trend rates which is the difference between the two. Blanks and n/a indicate that data is not available for that country. Trend data is provided for the previous year and for the year of the report.",
+            "This dataset includes the latest numbers for new cancer diagnoses (incidence) as well as age-standardised rates (ASR). YThis includes the latest numbers for incidence and mortality, as well as age-standardised rates (ASR). Initially we include non-melanoma skin cancer (NMSC) \u2014 to give a clear picture of total cancers globally \u2014 then further tables with NMSC excluded. Two rates are provided, one including non-melanoma skin cancer (NMSC) \u2014 to give a clear picture of total cancers globally and one column with NMSC excluded. Age-standardised rates (ASR) are a summary measure of the rate of disease that a population would have if it had a standard age structure. Standardisation is necessary when comparing populations that differ with respect to age because age has a powerful influence on the risk of developing/dying from cancer. It is important to note that some countries have a high ASR but a low total number of cases, while others have a low ASR but a high number of cases. This is because ASRs are reported per 100,000 people. So, for example, an ASR of 10 in a population of 100,000 = 10 cases of cancer, but an ASR of 1 in a population of 10 million = 100 cases."
+          ],
+          "created_at": [
+            "2025-10-20 07:39:26",
+            "2025-10-20 07:39:27",
+            "2025-10-20 07:39:27"
+          ],
+          "updated_at": [
+            "2025-10-20 07:39:26",
+            "2025-10-20 07:39:27",
+            "2025-10-20 07:39:27"
+          ]
+        },
+        "column_value_ranges": {}
+      },
+      "enabled": false
+    },
+    {
+      "name": "physical_activity_inactivity",
+      "schema": {
+        "columns": {
+          "idx": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "year": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "physical_inactivity_for_both_sexes_percent": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "physical_inactivity_for_males_percent": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "physical_inactivity_for_females_percent": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 195,
+      "description": "Percent of population attaining less than 150 minutes of moderate-intensity physical activity per week, or less than 75 minutes of vigorous-intensity physical activity per week, or equivalent. The estimates are based on self-reported physical activity captured using the GPAQ (Global Physical Activity Questionnaire), the IPAQ (International Physical Activity Questionnaire) or a similar questionnaire covering activity at work/in the household, for transport, and during leisure time. Where necessary, adjustments were made for the reported definition (in case it was different to the indicator definition), for known over-reporting of activity in questionnaires such as the IPAQ, and for survey coverage (in case a survey only covered urban areas). To allow comparison between countries, results are age standardised.",
+      "keywords": [
+        "physical_activity_inactivity"
+      ],
+      "trigger_words": [
+        "physical_activity_inactivity"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "PHYSICAL_ACTIVITY_INACTIVITY",
+        "physicalactivityinactivity",
+        "physical_activity_inactivity",
+        "Physical Activity Inactivity"
+      ],
+      "analyzed_at": "2025-11-04T18:53:58.608487",
+      "llm_enhanced": true,
+      "title": "Physical Activity-Inactivity",
+      "source": "https://www.who.int/data/gho/data/indicators/indicator-details/GHO/prevalence-of-insufficient-physical-activity-among-adults-aged-18-years-(age-standardized-estimate)-(-)",
+      "creator": "World Health Organization",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "idx": [
+            1,
+            2,
+            3
+          ],
+          "iso_code": [
+            "MAR",
+            "AFG",
+            "AGO"
+          ],
+          "year": [
+            2022,
+            2022,
+            2022
+          ],
+          "physical_inactivity_for_both_sexes_percent": [
+            "24.510",
+            "33.360",
+            "17.330"
+          ],
+          "physical_inactivity_for_males_percent": [
+            "29.050",
+            "46.030",
+            "20.420"
+          ],
+          "physical_inactivity_for_females_percent": [
+            "19.840",
+            "20.020",
+            "13.930"
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "wb_findex_database",
+      "schema": {
+        "columns": {
+          "idx": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "country": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "year": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "account_ownership": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "has_debitcredit_card": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "mobile_phone_ownership": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "any_savings": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "financial_institution_savings": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "any_borrowing": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "formal_borrowing": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "financial_trust": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "old_age_savings": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "female_old_age_savings": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "male_old_age_savings": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "gender_savings_ratio": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "medical_cost_concern": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "old_age_cost_concern": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "monthly_cost_concern": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "money_concerns_index": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "emergency_funds_impossible": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "emergency_funds_difficult": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "emergency_funds_challenge": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "male_account": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "female_account": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "female_credit_card": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "male_credit_card": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "gender_account_ratio": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "female_borrowing": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "male_borrowing": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "gender_borrowing_ratio": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "health_borrowing": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 218,
+      "description": "An annual ranking of countries based on their vulnerability to collapse due to various pressures.\u00a0It is calculated by the Fund for Peace using a proprietary method called the Conflict Assessment System Tool (CAST), which assesses 12 key indicators.\u00a0These indicators, ranging from social to economic to political, are rated on a scale of 0 to 10, with 0 being the lowest intensity and 10 the highest. More information about each of the indicators is available on this webpage - https://fragilestatesindex.org/indicators/\u00a0",
+      "keywords": [
+        "wb_findex_database"
+      ],
+      "trigger_words": [
+        "wb_findex_database"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "Wb Findex Database",
+        "WB_FINDEX_DATABASE",
+        "wb_findex_database",
+        "wbfindexdatabase"
+      ],
+      "analyzed_at": "2025-11-04T18:53:59.020471",
+      "llm_enhanced": true,
+      "title": "WB Findex Database",
+      "source": "https://fragilestatesindex.org/excel/",
+      "creator": "The Fund for Peace",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "idx": [
+            1,
+            2,
+            3
+          ],
+          "country": [
+            "Afghanistan",
+            "Albania",
+            "Algeria"
+          ],
+          "iso_code": [
+            "AFG",
+            "ALB",
+            "DZA"
+          ],
+          "year": [
+            2024,
+            2024,
+            2024
+          ],
+          "account_ownership": [
+            "0.097",
+            "0.442",
+            "0.441"
+          ],
+          "has_debitcredit_card": [
+            "0.026",
+            "0.271",
+            "0.238"
+          ],
+          "mobile_phone_ownership": [
+            "0.678",
+            "0.906",
+            "0.952"
+          ],
+          "any_savings": [
+            "0.056",
+            "0.318",
+            "0.457"
+          ],
+          "financial_institution_savings": [
+            "0.013",
+            "0.097",
+            "0.160"
+          ],
+          "any_borrowing": [
+            "0.680",
+            "0.427",
+            "0.376"
+          ],
+          "formal_borrowing": [
+            "0.020",
+            "0.134",
+            "0.038"
+          ],
+          "financial_trust": [
+            "0.046",
+            "0.309",
+            "0.238"
+          ],
+          "old_age_savings": [
+            "0.020",
+            "0.108",
+            "0.164"
+          ],
+          "female_old_age_savings": [
+            "0.012",
+            "0.093",
+            "0.139"
+          ],
+          "male_old_age_savings": [
+            "0.029",
+            "0.124",
+            "0.190"
+          ],
+          "gender_savings_ratio": [
+            "0.411",
+            "0.752",
+            "0.731"
+          ],
+          "medical_cost_concern": [
+            "0.825",
+            "0.707",
+            "0.279"
+          ],
+          "old_age_cost_concern": [
+            "0.579",
+            "0.531",
+            "0.183"
+          ],
+          "monthly_cost_concern": [
+            "0.636",
+            "0.434",
+            "0.163"
+          ],
+          "money_concerns_index": [
+            "0.680",
+            "0.557",
+            "0.209"
+          ],
+          "emergency_funds_impossible": [
+            "0.119",
+            "0.096",
+            "0.144"
+          ],
+          "emergency_funds_difficult": [
+            "0.457",
+            "0.281",
+            "0.219"
+          ],
+          "emergency_funds_challenge": [
+            "0.577",
+            "0.377",
+            "0.363"
+          ],
+          "male_account": [
+            "0.148",
+            "0.426",
+            "0.568"
+          ],
+          "female_account": [
+            "0.047",
+            "0.457",
+            "0.312"
+          ],
+          "female_credit_card": [
+            "0.000",
+            "0.041",
+            "0.014"
+          ],
+          "male_credit_card": [
+            "0.000",
+            "0.059",
+            "0.041"
+          ],
+          "gender_account_ratio": [
+            "0.318",
+            "1.027",
+            "0.536"
+          ],
+          "female_borrowing": [
+            "0.710",
+            "0.405",
+            "0.361"
+          ],
+          "male_borrowing": [
+            "0.648",
+            "0.450",
+            "0.391"
+          ],
+          "gender_borrowing_ratio": [
+            "1.095",
+            "0.898",
+            "0.922"
+          ],
+          "health_borrowing": [
+            "0.570",
+            "0.220",
+            "0.146"
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    },
+    {
+      "name": "who_obesity",
+      "schema": {
+        "columns": {
+          "idx": {
+            "type": "INTEGER",
+            "nullable": false,
+            "primary_key": false
+          },
+          "iso_code": {
+            "type": "VARCHAR(255)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "year": {
+            "type": "INTEGER",
+            "nullable": true,
+            "primary_key": false
+          },
+          "obesity_levels_percent_for_both_sexes": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "obesity_levels_percent_for_females": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          },
+          "obesity_levels_percent_for_males": {
+            "type": "DECIMAL(10, 3)",
+            "nullable": true,
+            "primary_key": false
+          }
+        }
+      },
+      "row_count": 199,
+      "description": "The proportion of the population of a country aged 15 and over who have a Body Mass Index of 30 or more, broken down between males and females. Data is crude estimate for the country as an average.",
+      "keywords": [
+        "who_obesity"
+      ],
+      "trigger_words": [
+        "who_obesity"
+      ],
+      "field_descriptions": {},
+      "field_names_readable": {},
+      "field_translations": {},
+      "alternative_names": [
+        "Who Obesity",
+        "whoobesity",
+        "WHO_OBESITY",
+        "who_obesity"
+      ],
+      "analyzed_at": "2025-11-04T18:53:59.636703",
+      "llm_enhanced": true,
+      "title": "WHO Obesity",
+      "source": "https://www.who.int/data/gho/data/indicators/indicator-details/GHO/prevalence-of-obesity-among-adults-bmi--30-(crude-estimate)-(-)",
+      "creator": "World Health Organization",
+      "sample_analysis": {
+        "row_count_sample": 10,
+        "column_value_examples": {
+          "idx": [
+            1,
+            2,
+            3
+          ],
+          "iso_code": [
+            "MAR",
+            "AFG",
+            "AGO"
+          ],
+          "year": [
+            2022,
+            2022,
+            2022
+          ],
+          "obesity_levels_percent_for_both_sexes": [
+            "22.130",
+            "17.590",
+            "10.540"
+          ],
+          "obesity_levels_percent_for_females": [
+            "30.810",
+            "21.790",
+            "15.410"
+          ],
+          "obesity_levels_percent_for_males": [
+            "13.430",
+            "13.360",
+            "5.370"
+          ]
+        },
+        "column_value_ranges": {}
+      }
+    }
+  ],
+  "table_count": 15,
+  "context_created": "2025-10-30T23:25:57.502231",
+  "timestamp": "2025-11-04T20:49:26.077452",
+  "last_updated": "2025-11-04T20:49:26.077460",
+  "incremental_build": false,
+  "build_in_progress": false
+}

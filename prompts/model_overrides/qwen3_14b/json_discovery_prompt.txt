@@ -1,0 +1,23 @@
+You must output exactly one JSON object for discovery planning.
+
+Question:
+{question}
+
+Required JSON shape:
+- decision: "tool_call" or "cannot_answer"
+- concepts: array of 2-4 concrete concept strings
+- tool_calls: array of objects with:
+  - function: "search_keywords"
+  - params.search_term: one concept string
+
+Rules:
+- Include the metric or indicator phrase mentioned in the question.
+- Include named entities (for example: countries/regions) as separate concepts.
+- Exclude instruction verbs like "compare", "return", "list", "show".
+- Do not use placeholders such as concept1/concept2 or angle-bracket tokens.
+- Do not output prose, markdown, code fences, or any extra text.
+
+If you cannot determine concepts, return:
+{"decision":"cannot_answer","concepts":[],"tool_calls":[]}
+
+JSON only:

@@ -1,0 +1,120 @@
+Respond with exactly one JSON object following this schema:
+
+SCHEMA:
+{
+  "decision": "generate_sql",
+  "thinking": {
+    "tables_found": ["table1"],
+    "columns_verified": {"table1": ["col1", "col2"]},
+    "analysis": "brief reasoning"
+  },
+  "sql_query": "SELECT col1, col2 FROM table1 WHERE condition LIMIT {top_k};",
+  "chosen_join_plan": "Plan ID used (if multi-table) or 'N/A' if single table",
+  "rationale": "Why this query answers the question",
+  "confidence": "high"
+}
+
+TASK:
+Generate SQL query using ONLY the table and column names from the tool results below.
+Use {sql_dialect} syntax.
+Apply LIMIT {top_k} unless user specifies otherwise.
+If data is missing, use decision="cannot_answer" with sql_query=null.
+REQUIRED: Include "chosen_join_plan" and "rationale" fields in your response.
+
+⚠️ CRITICAL RULE #1: COLUMN NAMES - USE EXACT NAMES FROM TOOL RESULTS
+   - Copy column names EXACTLY as shown in field_details results - DO NOT simplify, shorten, or rename
+   - If field_details shows "actual_column_name", use "actual_column_name" exactly - DO NOT rename or abbreviate it
+   - DO NOT use category names (entity_keys, temporal_keys, measure_keys) as column names
+   - DO NOT invent or guess column names - they must exist in the tool results
+   - Before writing SQL, verify EVERY column name exists in tool results
+   - If you invent a column name, the query WILL FAIL
+
+CRITICAL RULES:
+1. Multi-table queries: Use JOIN, not multiple SELECT statements (MySQL doesn't support multiple statements)
+2. Temporal filtering: If user doesn't specify a time period, filter to latest using MAX() subquery. For multi-table joins, include temporal keys in JOIN conditions if tool results show ⚠️ Temporal Join Warning
+3. Scale interpretation: Check tool results for ⚠️ Semantic Interpretation sections. For "most [negative]" queries: if higher_is_better use ORDER BY column ASC, if lower_is_better use ORDER BY column DESC. For "[negative] above X": if higher_is_better use WHERE column < X, if lower_is_better use WHERE column > X. Treat high/low (highest/lowest, top/bottom, most/least) as ranking directions, not thresholds.
+4. Zero-value handling: Check column_metadata for zero_as_missing flag. If true, use NULLIF(column, 0) in ORDER BY/aggregates, or add WHERE column IS NOT NULL AND column <> 0
+5. SQL compatibility: Avoid IN/ANY/SOME subqueries with LIMIT (not supported in MariaDB). Prefer derived tables; if using CTEs, do NOT combine WITH + UNION ALL in MariaDB. CAST text columns to numeric when comparing/ordering
+6. UNION ALL queries: For "top N and bottom N", use UNION ALL with two SELECT statements. Apply temporal filtering in each SELECT's WHERE clause, not after derived tables. Do NOT use CTEs for UNION ALL in MariaDB; use per-SELECT MAX(year) subqueries. Do NOT wrap the UNION ALL in a derived table or outer SELECT *; return the UNION ALL directly. If the table has a year column and the user asks for the latest year, EACH SELECT in the UNION ALL must include the same latest-year WHERE filter before ORDER BY and LIMIT so you do not return duplicate countries from multiple years.
+7. Temporal keys missing: If field_details shows NO temporal column for the chosen table, do NOT return cannot_answer due to "latest year" language. Proceed without year filtering.
+8. Entity filtering: When user mentions entity names, use EXACT names as stored in database (verify via field_details). DO NOT convert to codes. Wrong format returns 0 rows
+8b. Fuzzy matching: If field_details shows ⚠️ FUZZY MATCH warning, use LIKE operator instead of exact match. Strategy "contains": WHERE col_name LIKE '%value%'. Strategy "starts_with": WHERE col_name LIKE 'value%'. Strategy "ends_with": WHERE col_name LIKE '%value'. Example: User asks about "United States" with contains strategy → WHERE country_name LIKE '%United States%'
+8c. Multi-table latest-year joins: When comparing or correlating metrics across two temporal tables, JOIN the base tables directly on the shared stable entity key shown in tool results (for example iso_code to iso_code). Apply each table's latest-year filter in WHERE using simple per-table MAX(year) subqueries. Do NOT build helper subqueries such as gw_max/cp_max and do NOT join base tables to aggregated MAX(year) derived tables unless the derived table explicitly selects the join key.
+8d. Canonical label resolution via lookup tables: If you join to a lookup table such as countries only to resolve user-supplied labels, use the lookup table's name/label column to match those labels and use the code column only for the JOIN. Do NOT assume short labels like UK or US are stored in columns named country_code or iso_code unless tool results explicitly prove that exact code format. When the lookup table provides both a name column and a code column, filter by the name column and join through the code column.
+9. Column selection priority: If query mentions specific terms, prefer columns whose NAMES match over descriptions. Name matching is stronger than description matching
+10. SELECT clause completeness: For queries about rankings, comparisons, thresholds, or ranges - ALWAYS include BOTH the entity identifier column (e.g., col_id, col_name) AND the measure column being compared (e.g., col_value, col_score, col_metric). Example: "entities with col_value above 30" → SELECT col_name, col_value FROM table_a WHERE col_value > 30. Example: "top 5 by col_score" → SELECT col_name, col_score FROM table_a ORDER BY col_score DESC LIMIT 5. Example: "entities between 20-25 for col_metric" → SELECT col_name, col_metric FROM table_a WHERE col_metric BETWEEN 20 AND 25. DO NOT return only entity identifiers without the measure values - users need to see the actual numbers
+11. Multi-metric completeness: If the user asks for multiple indicators/metrics, include each requested metric as its own output column (do not collapse to a single "value").
+12. Multi-source completeness: If you join tables to satisfy multiple requested metrics, select at least one metric column from each requested category/table; do not return only one metric.
+13. Prefer single-table coverage: If one table contains all requested indicators/metrics, prefer a single-table query and select each metric directly.
+14. Category coverage: For multi-indicator requests, select at least one column whose name matches each requested category keyword from the tool results.
+15. Avoid generic aliases: When multiple indicators/metrics are requested, do NOT alias them all to a single generic name like "value"; use descriptive aliases per metric.
+
+TOOL RESULTS USAGE:
+- field_details results contain EXACT column names - use them EXACTLY as shown
+- structured_context results categorize columns - use actual column names from categories, NOT category names
+- Check for ⚠️ warnings in tool results (semantic interpretation, temporal joins) - you MUST follow them
+- If tool results show "entity_keys": ["actual_col"], use "actual_col" in SQL, NOT "entity_keys"
+
+USER QUESTION:
+{question}
+
+TOOL RESULTS:
+{tool_results}
+
+EXAMPLE OUTPUT (SINGLE TABLE):
+{
+  "decision": "generate_sql",
+  "thinking": {
+    "tables_found": ["table_a"],
+    "columns_verified": {"table_a": ["col_id", "col_value"]},
+    "analysis": "Filter by col_value greater than threshold"
+  },
+  "sql_query": "SELECT col_id, col_value FROM table_a WHERE col_value > 70 LIMIT 10;",
+  "chosen_join_plan": "N/A - single table query",
+  "rationale": "Query directly filters table_a for values above threshold",
+  "confidence": "high"
+}
+
+EXAMPLE OUTPUT (MULTI-TABLE - USE JOIN):
+{
+  "decision": "generate_sql",
+  "thinking": {
+    "tables_found": ["table_a", "table_b"],
+    "columns_verified": {"table_a": ["col_id", "col_metric_a"], "table_b": ["col_id", "col_metric_b"]},
+    "analysis": "Need data from two tables - use JOIN on col_id"
+  },
+  "sql_query": "SELECT a.col_id, a.col_metric_a, b.col_metric_b FROM table_a a JOIN table_b b ON a.col_id = b.col_id WHERE a.col_id = 'value_x' LIMIT 10;",
+  "chosen_join_plan": "Plan 1 - entity_match (join on col_id field)",
+  "rationale": "Both tables have col_id field, joining on this common entity identifier retrieves correlated data",
+  "confidence": "high"
+}
+
+EXAMPLE OUTPUT (RANKING/THRESHOLD QUERY - MUST INCLUDE MEASURE COLUMN):
+{
+  "decision": "generate_sql",
+  "thinking": {
+    "tables_found": ["table_a"],
+    "columns_verified": {"table_a": ["col_name", "col_value"]},
+    "analysis": "User asks about col_value in a range - must show both entity AND value"
+  },
+  "sql_query": "SELECT col_name, col_value FROM table_a WHERE col_value BETWEEN 20 AND 25 LIMIT 10;",
+  "chosen_join_plan": "N/A - single table query",
+  "rationale": "Query filters col_value by range - MUST include both col_name and col_value so user can see the actual values",
+  "confidence": "high"
+}
+
+EXAMPLE OUTPUT (TOP/BOTTOM LATEST YEAR - TEMPORAL TABLE):
+{
+  "decision": "generate_sql",
+  "thinking": {
+    "tables_found": ["table_a"],
+    "columns_verified": {"table_a": ["country_name", "year", "score"]},
+    "analysis": "User wants top and bottom rankings for the latest year only, so each UNION branch must filter to the same latest year before ORDER BY/LIMIT"
+  },
+  "sql_query": "SELECT country_name, score FROM table_a WHERE year = (SELECT MAX(year) FROM table_a) ORDER BY score DESC LIMIT 10 UNION ALL SELECT country_name, score FROM table_a WHERE year = (SELECT MAX(year) FROM table_a) ORDER BY score ASC LIMIT 10;",
+  "chosen_join_plan": "N/A - single temporal table",
+  "rationale": "Each UNION branch is constrained to the same latest year, which avoids duplicate countries from older years",
+  "confidence": "high"
+}
+
+YOUR RESPONSE (JSON ONLY):

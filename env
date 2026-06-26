@@ -1,0 +1,512 @@
+# ============================================================================
+# SQL AGENT MCP SERVER - ENVIRONMENT CONFIGURATION EXAMPLE
+# ============================================================================
+# Copy this file to 'env' and customize for your environment
+# 
+# Required settings (must be configured):
+#   - CLOUD_DOG__DB__URI (database connection)
+#   - CLOUD_DOG__LLM__BASE_URL (LLM server URL)
+#   - CLOUD_DOG__LLM__MODEL (LLM model name)
+#   - CLOUD_DOG__AGENT__SYSTEM_PROMPT_FILENAME (system prompt file)
+#   - CLOUD_DOG__WEB_SERVER__PASSWORD (web UI password)
+#
+# All other settings are optional and have sensible defaults defined in default.yaml
+# Commented settings (#) use their defaults - uncomment to customize
+# ============================================================================
+
+# ============================================================================
+# DOCKER HEALTH CHECK CONFIGURATION (Build-time only)
+# ============================================================================
+# Health check start period (seconds) - controls how long Docker waits before
+# marking the container as unhealthy during initialization.
+# 
+# Context generation can take minutes to hours depending on database size:
+#   - Small DB (< 50 tables): 5-15 minutes
+#   - Medium DB (50-200 tables): 15-60 minutes  
+#   - Large DB (> 200 tables): 1-4+ hours
+#
+# Default: 14400 seconds (4 hours)
+#
+# To override when building:
+#   export HEALTH_START_PERIOD=7200  # 2 hours
+#   ./docker-build.sh
+#
+# Or pass to docker build directly:
+#   docker build --build-arg HEALTH_START_PERIOD=7200 ...
+#
+# NOTE: This is a BUILD-TIME argument, not a runtime environment variable.
+# You must rebuild the image to change this value.
+# ============================================================================
+
+# APPLICATION SETTINGS
+# ============================================================================
+# Server hostname - used for TLS certificates and CORS configuration
+# Default: localhost
+CLOUD_DOG__APP__SERVER_NAME=localhost
+
+# LLM PROVIDER CONFIGURATION
+# ============================================================================
+# LLM provider type: "ollama", "openai", "anthropic", "azure"
+# Default: ollama
+CLOUD_DOG__LLM__PROVIDER=ollama
+
+# LLM API base URL (REQUIRED - set to your LLM server)
+# Examples:
+#   Ollama local:  http://localhost:11434
+#   Ollama remote: https://llm.example.com
+#   OpenAI:        https://api.openai.com/v1
+CLOUD_DOG__LLM__BASE_URL=http://localhost:11434
+
+# LLM model name to use
+# Examples: "qwen3:14b", "llama3.1", "gpt-4", "claude-3-opus"
+# Default: qwen3:14b
+CLOUD_DOG__LLM__MODEL=qwen3:14b
+
+# If your LLM endpoint uses a local/self-signed TLS certificate, you can disable
+# TLS verification explicitly (config-driven; default is false).
+# SECURITY NOTE: only set this for trusted networks/environments.
+# Default: false
+#CLOUD_DOG__LLM__IGNORE_TLS=false
+
+# Maximum tokens for LLM responses
+# Default: 32768
+#CLOUD_DOG__LLM__MAX_TOKENS=32768
+
+# LLM context window size
+# Default: 32768
+#CLOUD_DOG__LLM__CONTEXT_WINDOW=32768
+
+# Ollama-specific: Context size parameter
+# Default: 32768
+#CLOUD_DOG__LLM__NUM_CTX=32768
+
+# Ollama-specific: Max prediction tokens
+# Default: 32768
+#CLOUD_DOG__LLM__NUM_PREDICT=32768
+
+# LLM temperature (0.0 = deterministic, 1.0 = creative)
+# Default: 0.2 (recommended for SQL generation)
+#CLOUD_DOG__LLM__TEMPERATURE=0.2
+
+# LLM sampling parameters for Ollama
+# Top-p (nucleus sampling): 0.0-1.0, higher = more diverse
+# Default: 0.9
+#CLOUD_DOG__LLM__TOP_P=0.9
+
+# Top-k (token selection limit): limits vocabulary sampling
+# Default: 40
+#CLOUD_DOG__LLM__TOP_K=40
+
+# Repeat penalty: reduces repeated phrases (1.0 = no penalty, 1.5 = strong)
+# Default: 1.1
+#CLOUD_DOG__LLM__REPEAT_PENALTY=1.1
+
+# Mirostat mode: adaptive sampling (0 = off, 1 = v1, 2 = v2)
+# Default: 0 (off - use for determinism)
+#CLOUD_DOG__LLM__MIROSTAT=0
+
+# Mirostat tau: target entropy (only used if mirostat > 0)
+# Default: 5.0
+#CLOUD_DOG__LLM__MIROSTAT_TAU=5.0
+
+# Mirostat eta: learning rate (only used if mirostat > 0)
+# Default: 0.1
+#CLOUD_DOG__LLM__MIROSTAT_ETA=0.1
+
+# Random seed for reproducibility (null = random, integer = fixed)
+# Default: null
+#CLOUD_DOG__LLM__SEED=
+
+# Stop sequences: list of strings to stop generation
+# Format: JSON array, e.g. ["\\n\\n\\n","```\\n\\n","<END>"]
+# Default: []
+#CLOUD_DOG__LLM__STOP=[]
+
+# Query flow mode: "direct" (prose-based, faster) or "json-structured" (enforced tool calling, more reliable)
+# Default: direct
+#CLOUD_DOG__LLM__QUERY_FLOW_MODE=direct
+
+# Maximum concurrent LLM requests
+# Default: 3
+#CLOUD_DOG__LLM__MAX_CONCURRENT_REQUESTS=3
+
+# LLM request timeout in seconds (for context refinement, field analysis)
+# Default: 240
+#CLOUD_DOG__LLM__TIMEOUT=240
+
+# DATABASE CONFIGURATION
+# ============================================================================
+# Database connection URI (REQUIRED)
+# Format: dialect://user:password@host:port/database
+# Examples:
+#   MySQL:      mysql://user:pass@localhost:3306/mydb
+#   PostgreSQL: postgresql://user:pass@localhost:5432/mydb
+#   SQLite:     sqlite:///path/to/database.db
+CLOUD_DOG__DB__URI=
+
+# Database metadata source (optional - for enhanced context)
+# Can be: table name, file path, or inline text
+# Examples:
+#   Table:  mysql://user:pass@host:port/database.table_name
+#   File:   file:///path/to/metadata.md
+#   Inline: "This database contains..."
+# Default: empty (no additional metadata)
+CLOUD_DOG__DB__METADATA_TABLE=
+
+# Internal server database (jobs, query history, etc.)
+# Priority: SERVER_DB_URI (if set) → SERVER_DB path (converted to sqlite3:// URI)
+# Examples:
+#   SQLite:     sqlite3://./database/server.db
+#   MySQL:      mysql+pymysql://user:pass@localhost:3306/serverdb
+#   PostgreSQL: postgresql://user:pass@localhost:5432/serverdb
+# Default: empty (uses SERVER_DB path below)
+#CLOUD_DOG__DB__SERVER_DB_URI=sqlite3://./database/server.db
+
+# Fallback server database path (used if SERVER_DB_URI not set)
+# Default: ./database/server.db
+#CLOUD_DOG__DB__SERVER_DB=./database/server.db
+
+# Context cache folder
+# Default: cache
+# CLOUD_DOG__CONTEXT__CACHE_FOLDER=cache
+
+# Context Time-To-Live (seconds) - how long context remains valid
+# Default: 2592000 (30 days)
+#CLOUD_DOG__CONTEXT__TTL=2592000
+
+# Context analysis safeguards (optional)
+# Limit COUNT(DISTINCT ...) scans to avoid heavy queries on very large tables
+# Default: 100000
+#CLOUD_DOG__DB__MAX_DISTINCT_SCAN_ROWS=100000
+
+# Timeout (seconds) for analysis queries (e.g., DISTINCT/min/max)
+# Default: 10
+#CLOUD_DOG__DB__ANALYSIS_QUERY_TIMEOUT_SECONDS=10
+
+# Maximum records to sample per table for context generation
+# Default: 250
+# CLOUD_DOG__DB__CONTEXT_MAX_RECORDS=250
+
+# Enable LLM-based field analysis for context enhancement
+# Default: true
+#CLOUD_DOG__DB__FIELD_ANALYSIS_ENABLED=true
+
+# Maximum records to analyze per field (for field analysis)
+# Default: 250
+# CLOUD_DOG__DB__FIELD_ANALYSIS_MAX_RECORDS=250
+
+# Maximum VARCHAR length to analyze (skip very large text fields)
+# Default: 256
+#CLOUD_DOG__DB__FIELD_ANALYSIS_MAX_VARCHAR_LENGTH=256
+
+# Timeout per field analysis (seconds)
+# Default: 120
+# CLOUD_DOG__DB__FIELD_ANALYSIS_TIMEOUT_PER_FIELD=120
+
+# Maximum fields to analyze per table
+# Default: 200
+# CLOUD_DOG__DB__FIELD_ANALYSIS_MAX_FIELDS=200
+
+# CONTEXT ENHANCEMENT CONFIGURATION
+# ============================================================================
+# Enable context enhancement (LLM refinement of context.json to system_context.md)
+# Default: true
+#CLOUD_DOG__CONTEXT__ENHANCEMENT__ENABLED=true
+
+# Target token size for system_context.md
+# Default: 16384
+CLOUD_DOG__CONTEXT__ENHANCEMENT__TARGET_SIZE_TOKENS=16384
+
+# LLM timeout for context refinement (seconds)
+# Default: 360 (increased for slow LLM responses)
+CLOUD_DOG__CONTEXT__ENHANCEMENT__LLM_TIMEOUT=360
+
+# Temperature for context generation (low for consistency)
+# Default: 0.1
+CLOUD_DOG__CONTEXT__ENHANCEMENT__TEMPERATURE=0.1
+
+# Context window for refinement LLM (input tokens)
+# Default: 32768
+CLOUD_DOG__CONTEXT__ENHANCEMENT__NUM_CTX=32768
+
+# Max tokens to generate in system_context.md (output tokens)
+# Default: 16384
+CLOUD_DOG__CONTEXT__ENHANCEMENT__NUM_PREDICT=16384
+
+# Refinement prompt file (required for context generation)
+CLOUD_DOG__CONTEXT__ENHANCEMENT__REFINEMENT_PROMPT_FILENAME=prompts/refinement_prompt.txt
+
+# System prompt filename (required for SQL generation)
+CLOUD_DOG__AGENT__SYSTEM_PROMPT_FILENAME=prompts/system_prompt.txt
+
+# Optional: Custom refinement prompt inline (not recommended - use filename instead)
+# CLOUD_DOG__CONTEXT__ENHANCEMENT__REFINEMENT_PROMPT="Create a concise database schema summary..."
+# API SERVER CONFIGURATION
+# ============================================================================
+# API server enabled (used when running in "all" mode via server_control.sh)
+# Default: true
+#CLOUD_DOG__API_SERVER__ENABLED=true
+
+# API server port
+# Default: 8083
+#CLOUD_DOG__API_SERVER__PORT=8083
+
+# API server host (0.0.0.0 = all interfaces, 127.0.0.1 = localhost only)
+# Default: 0.0.0.0
+# CLOUD_DOG__API_SERVER__HOST=0.0.0.0
+
+# API key for authentication (optional - leave empty to disable auth)
+# Example: "your-secret-api-key-here"
+# Default: empty (authentication disabled)
+CLOUD_DOG__API_SERVER__API_KEY=test-api-key
+
+# Enable TLS/SSL
+# Default: false
+#CLOUD_DOG__API_SERVER__TLS=false
+
+# TLS certificate file path (required if TLS enabled)
+# Example: /path/to/cert.pem
+#CLOUD_DOG__API_SERVER__SSL_CERTFILE=
+
+# TLS private key file path (required if TLS enabled)
+# Example: /path/to/key.pem
+#CLOUD_DOG__API_SERVER__SSL_KEYFILE=
+
+# CORS allowed origins (comma-separated)
+# Default: http://localhost:8080,http://localhost:3000
+CLOUD_DOG__API_SERVER__CORS_ORIGINS=http://localhost:8080
+
+# API server log file
+# Default: logs/api_server.log
+#CLOUD_DOG__API_SERVER__LOG_FILE=logs/api_server.log
+
+# API server log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
+# Default: INFO
+#CLOUD_DOG__API_SERVER__LOG_LEVEL=INFO
+
+# WEB SERVER CONFIGURATION
+# ============================================================================
+# Web server enabled (used when running in "all" mode via server_control.sh)
+# Default: true
+#CLOUD_DOG__WEB_SERVER__ENABLED=true
+
+# Web UI port
+# Default: 8080
+#CLOUD_DOG__WEB_SERVER__PORT=8080
+
+# Web UI host
+# Default: 0.0.0.0
+#CLOUD_DOG__WEB_SERVER__HOST=0.0.0.0
+
+# Web UI username for authentication
+# Default: admin
+CLOUD_DOG__WEB_SERVER__USERNAME=admin
+
+# Web UI password (REQUIRED - change from default!)
+# Default: test-password (INSECURE for production - change this!)
+CLOUD_DOG__WEB_SERVER__PASSWORD=test-password
+
+# Session inactivity timeout (seconds)
+# Default: 600 (10 minutes)
+#CLOUD_DOG__WEB_SERVER__SESSION_TIMEOUT=600
+
+# Enable TLS/SSL for Web UI
+# Default: false
+#CLOUD_DOG__WEB_SERVER__TLS=false
+
+# TLS certificate file path (required if TLS enabled)
+#CLOUD_DOG__WEB_SERVER__SSL_CERTFILE=
+
+# TLS private key file path (required if TLS enabled)
+#CLOUD_DOG__WEB_SERVER__SSL_KEYFILE=
+
+# Web UI log file
+# Default: logs/web_server.log
+#CLOUD_DOG__WEB_SERVER__LOG_FILE=logs/web_server.log
+
+# Web UI log level
+# Default: INFO
+#CLOUD_DOG__WEB_SERVER__LOG_LEVEL=INFO
+
+# UI Polling Intervals (milliseconds) - configure how often UI refreshes data
+# Status page refresh interval
+# Default: 10000 (10 seconds)
+#CLOUD_DOG__WEB_SERVER__STATUS_REFRESH_INTERVAL=10000
+
+# Jobs page refresh interval
+# Default: 10000 (10 seconds)
+#CLOUD_DOG__WEB_SERVER__JOBS_REFRESH_INTERVAL=10000
+
+# Connection health check interval
+# Default: 5000 (5 seconds)
+#CLOUD_DOG__WEB_SERVER__CONNECTION_CHECK_INTERVAL=5000
+
+# MCP SERVER CONFIGURATION
+# ============================================================================
+# MCP server enabled
+# Default: true
+#CLOUD_DOG__MCP_SERVER__ENABLED=true
+
+# MCP transport type: "sse" (HTTP/SSE, network) or "stdio" (pipe-based, local)
+# Default: sse
+#CLOUD_DOG__MCP_SERVER__TRANSPORT=sse
+
+# MCP server port (only used with "sse" transport)
+# Default: 8081
+#CLOUD_DOG__MCP_SERVER__PORT=8081
+
+# MCP server host
+# Default: 0.0.0.0
+#CLOUD_DOG__MCP_SERVER__HOST=0.0.0.0
+
+# Enable TLS/SSL for MCP server
+# Default: false
+#CLOUD_DOG__MCP_SERVER__TLS=false
+
+# TLS certificate file path
+#CLOUD_DOG__MCP_SERVER__SSL_CERTFILE=
+
+# TLS private key file path
+#CLOUD_DOG__MCP_SERVER__SSL_KEYFILE=
+
+# Maximum startup retry attempts
+# Default: 3
+#CLOUD_DOG__MCP_SERVER__MAX_STARTUP_RETRIES=3
+
+# MCP server name (for protocol identification)
+# Default: sql-agent-mcp
+#CLOUD_DOG__MCP_SERVER__NAME=sql-agent-mcp
+
+# MCP server version
+# Default: 1.0.0
+#CLOUD_DOG__MCP_SERVER__VERSION=1.0.0
+
+# API base URL for MCP server to proxy requests
+# Default: http://localhost:8083
+#CLOUD_DOG__MCP_SERVER__API_BASE_URL=http://localhost:8083
+
+# API key for MCP server authentication with API server
+# Should match CLOUD_DOG__API_SERVER__API_KEY if API auth is enabled
+#CLOUD_DOG__MCP_SERVER__API_KEY=
+
+# MCP server log file
+# Default: logs/mcp_server.log
+#CLOUD_DOG__MCP_SERVER__LOG_FILE=logs/mcp_server.log
+
+# MCP server log level
+# Default: INFO
+#CLOUD_DOG__MCP_SERVER__LOG_LEVEL=INFO
+
+# A2A SERVER CONFIGURATION
+# ============================================================================
+# A2A (Agent-to-Agent) server enabled
+# Default: true
+#CLOUD_DOG__A2A_SERVER__ENABLED=true
+
+# A2A server port
+# Default: 8082
+#CLOUD_DOG__A2A_SERVER__PORT=8082
+
+# A2A server host
+# Default: 0.0.0.0
+#CLOUD_DOG__A2A_SERVER__HOST=0.0.0.0
+
+# Enable TLS/SSL for A2A server
+# Default: false
+#CLOUD_DOG__A2A_SERVER__TLS=false
+
+# TLS certificate file path
+#CLOUD_DOG__A2A_SERVER__SSL_CERTFILE=
+
+# TLS private key file path
+#CLOUD_DOG__A2A_SERVER__SSL_KEYFILE=
+
+# A2A server log file
+# Default: logs/a2a_server.log
+#CLOUD_DOG__A2A_SERVER__LOG_FILE=logs/a2a_server.log
+
+# A2A server log level
+# Default: INFO
+#CLOUD_DOG__A2A_SERVER__LOG_LEVEL=INFO
+
+# SQL AGENT CONFIGURATION
+# ============================================================================
+# Top K results to return (default row limit)
+# Default: 10
+#CLOUD_DOG__AGENT__TOP_K=10
+
+# Maximum retry attempts for SQL query execution
+# Default: 3
+#CLOUD_DOG__AGENT__MAX_RETRIES=3
+
+# Maximum concurrent query jobs
+# Default: 3
+#CLOUD_DOG__AGENT__MAX_CONCURRENT=3
+
+# Enable query learning (learn from successful queries to improve future responses)
+# Default: false
+#CLOUD_DOG__LEARNING__ENABLED=false
+
+# Query learning history size (number of successful queries to remember)
+# Default: 10
+#CLOUD_DOG__LEARNING__HISTORY_SIZE=10
+
+# Enable debug logging for API tool calls
+# Default: false
+#CLOUD_DOG__AGENT__DEBUG_TOOL_CALLS=false
+
+# System prompt for SQL agent (what instructions to give the LLM)
+# This is a long multi-line prompt - use heredoc syntax
+# Default: comprehensive prompt in default.yaml
+# See env file for full example
+CLOUD_DOG__AGENT__SYSTEM_PROMPT_FILENAME=prompts/system_prompt.txt
+
+# Database context announcement separator between system prompt and system_context.md
+# This string separates the system prompt from the dynamically generated database context
+# Default: "\n\n=== DATABASE CONTEXT ===\n\n"
+#CLOUD_DOG__AGENT__DATABASE_CONTEXT_ANNOUNCEMENT=\n\n=== DATABASE CONTEXT ===\n\n
+
+# JSON-structured query flow prompts (used when QUERY_FLOW_MODE=json-structured)
+# These prompts enforce deterministic tool calling and structured JSON responses
+
+# Discovery prompt (Phase 1): Extracts keywords and generates search_keywords tool calls
+# Priority: 1) _FILENAME setting (below), 2) inline text in default.yaml
+# Default filename: prompts/json_discovery_prompt.txt
+#CLOUD_DOG__AGENT__JSON_DISCOVERY_PROMPT_FILENAME=prompts/json_discovery_prompt.txt
+# Or override with inline text:
+#CLOUD_DOG__AGENT__JSON_DISCOVERY_PROMPT="Your custom prompt here..."
+
+# SQL generation prompt (Phase 3): Uses tool results to generate SQL query
+# Priority: 1) _FILENAME setting (below), 2) inline text in default.yaml
+# Default filename: prompts/json_sql_generation_prompt.txt
+#CLOUD_DOG__AGENT__JSON_SQL_GENERATION_PROMPT_FILENAME=prompts/json_sql_generation_prompt.txt
+# Or override with inline text:
+#CLOUD_DOG__AGENT__JSON_SQL_GENERATION_PROMPT="Your custom prompt here..."
+
+CLOUD_DOG__CONTEXT__ENHANCEMENT__REFINEMENT_PROMPT_FILENAME=prompts/refinement_prompt.txt
+
+# LOGGING CONFIGURATION
+# ============================================================================
+# Enable REST API call logging
+# Default: false
+#CLOUD_DOG__LOGGING__LOG_API_CALLS=false
+
+# Global log level (applies if individual server log levels not set)
+# Options: DEBUG, INFO, WARNING, ERROR, CRITICAL
+# Default: INFO
+#CLOUD_DOG__LOGGING__LEVEL=INFO
+
+# DEVELOPMENT/DEBUG SETTINGS
+# ============================================================================
+# Skip field analysis during context build (speeds up development)
+# Default: false
+#CLOUD_DOG__SKIP_FIELD_ANALYSIS=false
+
+# Force context rebuild on startup (ignores cache)
+# Default: false
+#CLOUD_DOG__FORCE_CONTEXT_REBUILD=false
+
+# ============================================================================
+# END OF CONFIGURATION
+# ============================================================================
+

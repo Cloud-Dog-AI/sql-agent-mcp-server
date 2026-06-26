@@ -1,0 +1,37 @@
+Return exactly one JSON object with this schema:
+{
+  "decision": "generate_sql",
+  "thinking": {
+    "tables_found": ["table1"],
+    "columns_verified": {"table1": ["col_a", "col_b"]},
+    "analysis": "brief"
+  },
+  "sql_query": "SELECT ...",
+  "confidence": "high"
+}
+
+Task:
+Generate one {sql_dialect} SELECT query using ONLY names from tool results.
+Use LIMIT {top_k} unless the question already specifies a limit.
+
+Hard rules:
+1. Use exact table/column names from tool results. Never invent names.
+2. SELECT MUST include BOTH a name/label column AND the numeric metric column from tool results. NEVER select only names without the numeric value. If you ORDER BY a column, that column MUST also appear in SELECT.
+3. Prefer single-table SQL when possible.
+4. For ranking/ordering queries, the SELECT clause MUST include the column used in ORDER BY.
+5. Do NOT create derived metrics (no divide/multiply scaling just to fit a range).
+6. Use deterministic tie-breaks when multiple choices exist:
+   - prefer tables whose tool results contain keywords from the question,
+   - then prefer columns categorised as measure_keys in tool results,
+   - then choose lexicographically smallest table name.
+7. For latest-period intent, use MAX(period/year) only when a temporal column exists in tool results.
+8. If data is unavailable, return decision="cannot_answer" and sql_query=null.
+9. Check tool results for scale interpretation warnings (higher_is_better / lower_is_better). Follow the ordering direction indicated by tool results.
+
+User question:
+{question}
+
+Tool results:
+{tool_results}
+
+JSON only:

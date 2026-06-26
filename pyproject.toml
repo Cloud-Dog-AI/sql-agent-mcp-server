@@ -1,0 +1,69 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sql-agent-mcp-server"
+version = "1.0.1RC1"
+description = "Cloud-Dog SQL Agent MCP Server"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+authors = [
+  { name = "Cloud-Dog, Viewdeck Engineering Limited" }
+]
+keywords = ["sql", "mcp", "fastapi", "cloud-dog"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent"
+]
+dependencies = [
+  "cloud_dog_config>=0.3.1",
+  "cloud_dog_db>=0.1.0",
+  "cloud_dog_logging>=0.3.3",
+  "cloud_dog_api_kit==0.13.0",
+  "cloud_dog_idam>=0.5.2,<0.6",
+  "cloud_dog_cache>=0.1.1",
+  "cloud_dog_jobs==0.4.1",
+  "cloud_dog_llm==0.3.1",
+  "cloud-dog-storage>=0.1.1",
+  "cloud-dog-agent>=0.1.0",
+  "hvac>=2.4.0",
+  "psutil>=7.0.0",
+  "psycopg[binary]>=3.0.7",
+]
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+markers = [
+    "QT: PS-REQ-TEST-TRACE quality tier",
+    "UT: PS-REQ-TEST-TRACE unit tier",
+    "ST: PS-REQ-TEST-TRACE system tier",
+    "IT: PS-REQ-TEST-TRACE integration tier",
+    "AT: PS-REQ-TEST-TRACE application tier",
+    "req(*ids): PS-REQ-TEST-TRACE semantic requirement binding",
+    "api: REST API surface",
+    "a2a: A2A surface",
+    "webui: WebUI surface",
+    "cli: CLI/process surface",
+    "internal: internal service surface",
+    "llm: requires live LLM endpoint (Ollama/OpenRouter)",
+    "vdb: requires vector database (Chroma/Qdrant/OpenSearch)",
+    "db: requires relational database (MySQL/PostgreSQL)",
+    "smtp: requires SMTP/IMAP service",
+    "mcp: requires external MCP server(s)",
+    "docker: requires Docker build/run",
+    "pure: no external dependencies",
+    "fast: completes in <10 seconds",
+    "slow: takes 10-120 seconds",
+    "heavy: takes >120 seconds",
+    "quality: QT tier",
+    "unit: UT tier",
+    "system: ST tier",
+    "integration: IT tier",
+    "application: AT tier",
+]
+
+[project.urls]
+"Source" = "https://github.com/cloud-dog-ai/sql-agent-mcp-server"

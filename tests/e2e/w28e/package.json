@@ -1,0 +1,17 @@
+{
+  "name": "w28a-827-sql-agent-e2e",
+  "private": true,
+  "scripts": {
+    "test": "npx playwright test",
+    "test:section1": "npx playwright test 01-api-base.spec.ts",
+    "test:section2": "npx playwright test 02-webui-base.spec.ts",
+    "test:section3": "npx playwright test 03-common-conformance.spec.ts",
+    "test:section4": "npx playwright test 04-project-specific.spec.ts",
+    "test:section5": "npx playwright test 05-mcp-a2a.spec.ts",
+    "test:section7": "npx playwright test 07-url-style-a11y.spec.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@playwright/test": "^1.60.0"
+  }
+}

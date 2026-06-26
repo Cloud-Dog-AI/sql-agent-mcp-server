@@ -1,0 +1,80 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+
+# Virtual environments
+venv/
+env/
+ENV/
+environment/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+logs/*.log
+*.log
+
+# Database
+database/*.db
+database/*.db-journal
+database/*.backup
+
+# Cache
+cache/*.json
+.pytest_cache/
+working/
+
+# Query responses
+query_responses/*
+
+# Git
+.git/
+.gitignore
+
+# Documentation (build in container)
+archive/
+*.md
+!README.md
+
+# Test files
+test/
+tests/
+*.test.py
+
+# CI/CD
+.github/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Node modules (if any)
+node_modules/
+
+# Config (should be mounted or env vars)
+.env
+config.local.yaml
+.git
+.venv
+node_modules
+private/
+logs/
+data/
+__pycache__
+*.pyc

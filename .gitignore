@@ -1,0 +1,137 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+.venv/
+.venv.ps100-backup-*/
+venv/
+ENV/
+environment/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs and Runtime
+logs/
+*.log
+server.log
+test.log
+api.log
+
+# Cache
+cache/
+*.cache
+__pycache__/
+
+# Test
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Database Files (except schema files)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+database/server.db
+database/test_write.txt
+test.db
+
+# Environment Variables
+.env
+.env.local
+local.env
+private/
+
+# Certificates and Keys
+*.pem
+*.crt
+*.key
+*.ca-bundle
+
+# MCP
+.mcp/
+
+# Temporary and Runtime Files
+*.tmp
+temp/
+tmp/
+*.temp
+*.bak
+*.swp
+
+# Query Response Files (user-generated, not for version control)
+query_responses/*.json
+query_responses/*.txt
+
+# OS Files
+.DS_Store
+Thumbs.db
+*.orig
+
+# IDE Specific
+*.iml
+*.sublime-project
+*.sublime-workspace
+
+# Node (if applicable)
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Package Manager Lock Files (optional - uncomment if you want to version control)
+# package-lock.json
+# yarn.lock
+
+working/
+
+# Runtime PID files (must never be committed)
+.pids/*.pid
+.mypy_cache/
+data/
+env-*-secrets
+archive/
+ui/
+vendor/*.bak.*
+storage/
+*.pyc
+*.tfstate
+docker-build.log
+working/w28a-*-screenshots/
+# Build-time secret scratch files (docker-build.sh) — never commit
+.pip.conf.build
+.ca-bundle.build
+**/.session_secret
+docker-env.local
+*.env.resolved
+working/w28a-101b-sql-staged-secret-scan-final.log
+working/w28a-101b-sql-staged-secret-scan.log
+working/w28a-733/current/raw/g8-screenshots/sqlagent_admin_credentials.png
+working/w28a-733/current/raw/g8-screenshots/sqlagent_read-only_credentials.png
+working/w28a-733/current/raw/g8-screenshots/sqlagent_read-write_credentials.png

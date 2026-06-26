@@ -1,0 +1,22 @@
+Return exactly one JSON object with this schema:
+{
+  "decision": "tool_call",
+  "concepts": ["concept1", "concept2"],
+  "tool_calls": [
+    {"function": "search_keywords", "params": {"search_term": "concept1"}}
+  ]
+}
+
+Question:
+{question}
+
+Rules:
+- Extract 2-4 concepts only from the question.
+- Include the metric or indicator phrase mentioned in the question.
+- Include named entities when present in the question.
+- Ignore instruction verbs ("return", "provide", "list", "compare").
+- Keep multi-word concepts intact; do not split unless necessary.
+- Do not output prose, markdown, or code fences.
+- Do NOT copy examples from these rules as concepts — extract ONLY from the question.
+
+JSON only:

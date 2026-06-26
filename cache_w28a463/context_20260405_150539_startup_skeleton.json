@@ -1,0 +1,499 @@
+{
+  "database": {
+    "dialect": "mysql",
+    "metadata_source": "mysql://transparentborders:RiverTableOrange@db1.app.vpc0.cloud-dog.net:3306/transparentborders3.metadata",
+    "description": "This database currently includes 10 table(s): access_logs, annual_per_capita_consumption_of_sugar_and_sweeteners, annual_vacation_days, aon_medical_trend_rates_2024_25, api_key_groups, api_keys, average_sleep_duration, cancer_incidence, corruption_perceptions_index, countries. Schemas are identified and ready; detailed enrichment will follow. Common join keys observed so far: access_type, additional_details, age_std_rate_excl_nonmelanoma, age_std_rate_incl_nonmelanoma, annual_per_capita_consumption_of_sugars_and_sweeteners. Use this dataset to explore indicators and prepare cross-table analyses while the full context builds.",
+    "scope": "List and inspect tables; preview columns; run simple lookups; prepare joins using available entity and temporal keys where present; queue enrichment for comprehensive descriptions, keywords, triggers, and relationships.",
+    "keywords": [
+      "indicators",
+      "trends",
+      "data",
+      "analysis"
+    ],
+    "themes": [
+      "economics"
+    ],
+    "use_cases": [
+      "List tables and preview schemas",
+      "Identify potential join keys (entity and temporal keys)",
+      "Prepare for full enrichment and validation"
+    ]
+  },
+  "table_count": 10,
+  "tables": [
+    {
+      "name": "access_logs",
+      "enabled": true,
+      "schema": {
+        "columns": {
+          "id": {
+            "type": "INTEGER",
+            "nullable": false
+          },
+          "user_id": {
+            "type": "INTEGER",
+            "nullable": true
+          },
+          "api_key_id": {
+            "type": "INTEGER",
+            "nullable": true
+          },
+          "username": {
+            "type": "VARCHAR(255)",
+            "nullable": true
+          },
+          "access_type": {
+            "type": "VARCHAR(50)",
+            "nullable": false
+          },
+          "ip_address": {
+            "type": "VARCHAR(45)",
+            "nullable": true
+          },
+          "user_agent": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "endpoint": {
+            "type": "VARCHAR(255)",
+            "nullable": true
+          },
+          "method": {
+            "type": "VARCHAR(10)",
+            "nullable": true
+          },
+          "status_code": {
+            "type": "INTEGER",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "DATETIME",
+            "nullable": true
+          }
+        }
+      },
+      "primary_keys": [
+        "id"
+      ],
+      "foreign_keys": [],
+      "row_count": 0
+    },
+    {
+      "name": "annual_per_capita_consumption_of_sugar_and_sweeteners",
+      "enabled": true,
+      "schema": {
+        "columns": {
+          "row_index": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "country_name": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "iso_code": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "year": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "annual_per_capita_consumption_of_sugars_and_sweeteners": {
+            "type": "DOUBLE",
+            "nullable": true
+          },
+          "total_consumption_of_sugars_and_sweeteners_tonnes_per_year": {
+            "type": "BIGINT",
+            "nullable": true
+          }
+        }
+      },
+      "primary_keys": [],
+      "foreign_keys": [],
+      "row_count": 0
+    },
+    {
+      "name": "annual_vacation_days",
+      "enabled": true,
+      "schema": {
+        "columns": {
+          "row_index": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "country_name": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "iso_code": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "minimum_total_paid_leave_days_per_year": {
+            "type": "DOUBLE",
+            "nullable": true
+          },
+          "legally_required_minimum_paid_vacation_days_per_year": {
+            "type": "DOUBLE",
+            "nullable": true
+          },
+          "legally_required_paid_public_holidays_per_year": {
+            "type": "DOUBLE",
+            "nullable": true
+          },
+          "additional_details": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "unnamed_7": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "unnamed_8": {
+            "type": "TEXT",
+            "nullable": true
+          }
+        }
+      },
+      "primary_keys": [],
+      "foreign_keys": [],
+      "row_count": 0
+    },
+    {
+      "name": "aon_medical_trend_rates_2024_25",
+      "enabled": true,
+      "schema": {
+        "columns": {
+          "row_index": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "country_name": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "iso_code": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "year": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "general_inflation_rate": {
+            "type": "DOUBLE",
+            "nullable": true
+          },
+          "gross_medical_trend": {
+            "type": "DOUBLE",
+            "nullable": true
+          },
+          "net_medical_trend": {
+            "type": "DOUBLE",
+            "nullable": true
+          }
+        }
+      },
+      "primary_keys": [],
+      "foreign_keys": [],
+      "row_count": 0
+    },
+    {
+      "name": "api_key_groups",
+      "enabled": true,
+      "schema": {
+        "columns": {
+          "api_key_id": {
+            "type": "INTEGER",
+            "nullable": false
+          },
+          "group_id": {
+            "type": "INTEGER",
+            "nullable": false
+          }
+        }
+      },
+      "primary_keys": [
+        "api_key_id",
+        "group_id"
+      ],
+      "foreign_keys": [
+        {
+          "name": "api_key_groups_ibfk_1",
+          "constrained_columns": [
+            "api_key_id"
+          ],
+          "referred_schema": null,
+          "referred_table": "api_keys",
+          "referred_columns": [
+            "id"
+          ],
+          "options": {
+            "ondelete": "CASCADE"
+          }
+        },
+        {
+          "name": "api_key_groups_ibfk_2",
+          "constrained_columns": [
+            "group_id"
+          ],
+          "referred_schema": null,
+          "referred_table": "groups",
+          "referred_columns": [
+            "id"
+          ],
+          "options": {
+            "ondelete": "CASCADE"
+          }
+        }
+      ],
+      "row_count": 0
+    },
+    {
+      "name": "api_keys",
+      "enabled": true,
+      "schema": {
+        "columns": {
+          "id": {
+            "type": "INTEGER",
+            "nullable": false
+          },
+          "user_id": {
+            "type": "INTEGER",
+            "nullable": false
+          },
+          "key_hash": {
+            "type": "VARCHAR(255)",
+            "nullable": false
+          },
+          "key_prefix": {
+            "type": "VARCHAR(10)",
+            "nullable": false
+          },
+          "name": {
+            "type": "VARCHAR(255)",
+            "nullable": true
+          },
+          "disabled": {
+            "type": "TINYINT",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "DATETIME",
+            "nullable": true
+          },
+          "last_used_at": {
+            "type": "DATETIME",
+            "nullable": true
+          },
+          "expires_at": {
+            "type": "DATETIME",
+            "nullable": true
+          }
+        }
+      },
+      "primary_keys": [
+        "id"
+      ],
+      "foreign_keys": [
+        {
+          "name": "api_keys_ibfk_1",
+          "constrained_columns": [
+            "user_id"
+          ],
+          "referred_schema": null,
+          "referred_table": "users",
+          "referred_columns": [
+            "id"
+          ],
+          "options": {
+            "ondelete": "CASCADE"
+          }
+        }
+      ],
+      "row_count": 0
+    },
+    {
+      "name": "average_sleep_duration",
+      "enabled": true,
+      "schema": {
+        "columns": {
+          "row_index": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "country_name": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "iso_code": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "year": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "average_minutes_sleep_per_night": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "typical_sleep_start": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "typical_sleep_end": {
+            "type": "TEXT",
+            "nullable": true
+          }
+        }
+      },
+      "primary_keys": [],
+      "foreign_keys": [],
+      "row_count": 0
+    },
+    {
+      "name": "cancer_incidence",
+      "enabled": true,
+      "schema": {
+        "columns": {
+          "row_index": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "country_name": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "iso_code": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "year": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "newly_diagnosed_cases_of_cancer_for_both_sexes": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "age_std_rate_incl_nonmelanoma": {
+            "type": "DOUBLE",
+            "nullable": true
+          },
+          "age_std_rate_excl_nonmelanoma": {
+            "type": "DOUBLE",
+            "nullable": true
+          }
+        }
+      },
+      "primary_keys": [],
+      "foreign_keys": [],
+      "row_count": 0
+    },
+    {
+      "name": "corruption_perceptions_index",
+      "enabled": true,
+      "schema": {
+        "columns": {
+          "row_index": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "country_name": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "iso_code": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "year": {
+            "type": "BIGINT",
+            "nullable": true
+          },
+          "corruption_perception_index": {
+            "type": "BIGINT",
+            "nullable": true
+          }
+        }
+      },
+      "primary_keys": [],
+      "foreign_keys": [],
+      "row_count": 0
+    },
+    {
+      "name": "countries",
+      "enabled": true,
+      "schema": {
+        "columns": {
+          "country_code": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "country_name": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "region": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "sub_region": {
+            "type": "TEXT",
+            "nullable": true
+          },
+          "is_g7": {
+            "type": "TINYINT",
+            "nullable": true
+          },
+          "is_g20": {
+            "type": "TINYINT",
+            "nullable": true
+          },
+          "is_eu": {
+            "type": "TINYINT",
+            "nullable": true
+          }
+        }
+      },
+      "primary_keys": [],
+      "foreign_keys": [],
+      "row_count": 0
+    }
+  ],
+  "timestamp": "2026-04-05T16:05:39.363256",
+  "last_updated": "2026-04-05T16:05:39.363268",
+  "skeleton_only": true,
+  "build_in_progress": false,
+  "schema_hash": "413ae734db2eceadaa0bef989881eb28fe3979430536e2745aa1354a5f98603c",
+  "config_digest": "33f86d6773b014324eabbd5c932aa235b499ba6ed38ad0bb7edf0783c3664566",
+  "config_digest_keys": [
+    "db.include_tables",
+    "db.exclude_tables",
+    "db.include_tables_limit",
+    "db.field_analysis_enabled",
+    "db.field_analysis_max_records",
+    "db.field_analysis_max_varchar_length",
+    "db.field_analysis_timeout_per_field",
+    "db.field_analysis_max_fields",
+    "context.enhancement.llm_min_description_chars",
+    "context.enhancement.llm_min_keywords_count",
+    "context.enhancement.llm_upgrade_table_regex",
+    "context.enhancement.gap_filling.enabled",
+    "context.enhancement.gap_filling.llm_only",
+    "context.enhancement.gap_filling.min_keywords",
+    "context.enhancement.gap_filling.min_trigger_words",
+    "context.enhancement.gap_filling.target_keywords",
+    "context.enhancement.gap_filling.target_trigger_words",
+    "context.enhancement.gap_filling.max_iterations",
+    "context.enhancement.finalisation.deterministic_enabled",
+    "context.enhancement.finalisation.ambiguity_enabled",
+    "context.startup_validation_rebuild.enabled",
+    "context.startup_validation_rebuild.max_tables",
+    "languages.default",
+    "languages.prebuild",
+    "languages.supported"
+  ]
+}

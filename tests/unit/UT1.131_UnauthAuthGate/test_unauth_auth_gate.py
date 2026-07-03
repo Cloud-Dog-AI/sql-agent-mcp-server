@@ -60,7 +60,7 @@ def _build_client(tmp_path) -> TestClient:
         "db.server_db_uri": f"sqlite3://{tmp_path / 'server.db'}",
         "web_server.port": 18080,
         "web_server.username": "admin",
-        "web_server.password": "StrongPass!234A",
+        "web_server.password": "<password>",
         "web_server.session_timeout": 60,
         "web_server.session_max_age": 60,
         "web_server.tls": False,

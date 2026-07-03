@@ -90,9 +90,9 @@ web_server:
   username: ""
   password: ""  # MUST be provided through runtime environment in non-test environments
   read_write_username: "read-write"
-  read_write_password: "OrangeRiverTable"
+  read_write_password: "<password>"
   read_only_username: "read-only"
-  read_only_password: "OrangeRiverTable"
+  read_only_password: "<password>"
   api_base_url: "http://localhost:8083"
   spa_dist_dir: "/app/ui/dist"
   # Web UI -> A2A proxy (browser uses /ws/a2a; web server injects auth)

@@ -15,7 +15,7 @@ def test_idam_bootstrap_seeds_admin_and_system_api_key(tmp_path):
     db_path = tmp_path / "auth.db"
     cfg = {
         "web_server.username": "admin",
-        "web_server.password": "StrongPass!234A",
+        "web_server.password": "<password>",
         "api_server.api_key": "sk_test_seeded_key",
     }
 
@@ -44,7 +44,7 @@ def test_idam_bootstrap_reuses_existing_admin_without_login_side_effects(tmp_pat
     db_path = tmp_path / "auth.db"
     cfg = {
         "web_server.username": "admin",
-        "web_server.password": "StrongPass!234A",
+        "web_server.password": "<password>",
         "api_server.api_key": "sk_test_seeded_key",
     }
 

@@ -38,7 +38,7 @@ def _event(outcome: str = "success") -> AuditEvent:
         correlation_id="corr-1",
         service="test-service",
         target=Target(type="resource", id="res-1"),
-        details={"token": "secret-value"},
+        details={"token": "<token>"},
     )
 @pytest.mark.UT
 @pytest.mark.mcp

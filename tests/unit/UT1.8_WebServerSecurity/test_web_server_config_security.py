@@ -61,7 +61,7 @@ def test_web_server_uses_configured_cors_and_secure_cookies_when_tls_enabled(tmp
         "db.server_db_uri": f"sqlite3://{tmp_path / 'server.db'}",
         "web_server.port": 18080,
         "web_server.username": "admin",
-        "web_server.password": "StrongPass!234A",
+        "web_server.password": "<password>",
         "web_server.session_timeout": 60,
         "web_server.session_max_age": 60,
         "web_server.tls": True,
@@ -122,7 +122,7 @@ def _base_cfg(tmp_path):
         "db.server_db_uri": f"sqlite3://{tmp_path / 'server.db'}",
         "web_server.port": 18080,
         "web_server.username": "admin",
-        "web_server.password": "StrongPass!234A",
+        "web_server.password": "<password>",
         "web_server.session_timeout": 60,
         "web_server.session_max_age": 60,
         "web_server.tls": False,
@@ -157,7 +157,7 @@ def test_web_login_logout_emit_structured_audit_without_free_form_strings(tmp_pa
     server.audit_logger = audit_capture
 
     client = TestClient(server.app)
-    login = client.post("/login", json={"username": "admin", "password": "StrongPass!234A"})
+    login = client.post("/login", json={"username": "admin", "password": "<password>"})
     assert login.status_code == 200, login.text
     logout = client.get("/logout", follow_redirects=False)
     assert logout.status_code == 302

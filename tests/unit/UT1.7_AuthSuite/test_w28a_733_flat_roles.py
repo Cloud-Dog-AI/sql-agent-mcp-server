@@ -81,11 +81,11 @@ def test_idam_bootstrap_seeds_three_flat_login_users(tmp_path):
     db_path = tmp_path / "auth.db"
     cfg = {
         "web_server.username": "admin",
-        "web_server.password": "StrongPass!733A",
+        "web_server.password": "<password>",
         "web_server.read_write_username": "read-write",
-        "web_server.read_write_password": "StrongPass!733B",
+        "web_server.read_write_password": "<password>",
         "web_server.read_only_username": "read-only",
-        "web_server.read_only_password": "StrongPass!733C",
+        "web_server.read_only_password": "<password>",
         "api_server.api_key": "sk_test_seeded_key",
     }
 

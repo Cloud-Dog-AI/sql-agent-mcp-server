@@ -61,7 +61,7 @@ def _auth_stack(tmp_path):
         username="w28a723_user",
         name="W28A 723 User",
         email="w28a723@example.local",
-        password="TestPass!723A",
+        password="<password>",
         groups=["default"],
         enforce_password_policy=False,
     )
@@ -184,7 +184,7 @@ def test_sql_agent_permission_catalogue_matches_w28a_695():
 
 def test_password_verification_stays_on_cloud_dog_idam_hasher():
     password_manager = PasswordManager({"auth.password.min_length": 8})
-    password = "TestPass!723A"
+    password = "<password>"
     password_hash = password_manager.hash_password(password)
 
     class RejectingPasslibContext:
@@ -352,7 +352,7 @@ def test_api_admin_routes_prove_create_use_rotate_revoke_expire(tmp_path):
         "api_server.cors_origins": [],
         "db.server_db_uri": f"sqlite3://{tmp_path / 'api-auth.db'}",
         "web_server.username": "admin",
-        "web_server.password": "AdminPass!723A",
+        "web_server.password": "<password>",
     }
     server = APIServer(_FakeAgent(), config)
     client = TestClient(server.app)
@@ -369,7 +369,7 @@ def test_api_admin_routes_prove_create_use_rotate_revoke_expire(tmp_path):
             "username": "w28a723_api_user",
             "name": "W28A 723 API User",
             "email": "w28a723-api@example.local",
-            "password": "ApiUserPass!723A",
+            "password": "<password>",
             "groups": ["default"],
         },
     )
@@ -447,7 +447,7 @@ def test_api_rbac_matrix_and_group_propagation(tmp_path):
         "api_server.cors_origins": [],
         "db.server_db_uri": f"sqlite3://{tmp_path / 'api-rbac.db'}",
         "web_server.username": "admin",
-        "web_server.password": "AdminPass!723B",
+        "web_server.password": "<password>",
     }
     server = APIServer(_FakeAgent(), config)
     client = TestClient(server.app)
@@ -467,7 +467,7 @@ def test_api_rbac_matrix_and_group_propagation(tmp_path):
             "username": "w28a723_rbac_user",
             "name": "W28A 723 RBAC User",
             "email": "w28a723-rbac@example.local",
-            "password": "RbacUserPass!723A",
+            "password": "<password>",
             "groups": [],
         },
     )
@@ -576,7 +576,7 @@ def test_mcp_auth_uses_idam_middleware_for_client_key(tmp_path):
         "mcp_server.api_key": service_key,
         "db.server_db_uri": f"sqlite3://{tmp_path / 'mcp-auth.db'}",
         "web_server.username": "admin",
-        "web_server.password": "AdminPass!723C",
+        "web_server.password": "<password>",
         "app.certificate": "certificates/cert.pem",
         "app.key": "certificates/key.pem",
         "app.server_name": "localhost",
@@ -596,7 +596,7 @@ def test_mcp_auth_uses_idam_middleware_for_client_key(tmp_path):
         username="w28a723_mcp_unbound_user",
         name="W28A 723 MCP Unbound User",
         email="w28a723-mcp-unbound@example.local",
-        password="McpUserPass!723U",
+        password="<password>",
         groups=[],
         enforce_password_policy=False,
     )
@@ -613,7 +613,7 @@ def test_mcp_auth_uses_idam_middleware_for_client_key(tmp_path):
         username="w28a723_mcp_user",
         name="W28A 723 MCP User",
         email="w28a723-mcp@example.local",
-        password="McpUserPass!723A",
+        password="<password>",
         groups=["default"],
         enforce_password_policy=False,
     )
@@ -667,7 +667,7 @@ def test_a2a_http_and_websocket_actions_enforce_idam_actor_rbac(tmp_path):
         "api_server.api_key": service_key,
         "db.server_db_uri": f"sqlite3://{tmp_path / 'a2a-auth.db'}",
         "web_server.username": "admin",
-        "web_server.password": "AdminPass!723D",
+        "web_server.password": "<password>",
         "app.certificate": "certificates/cert.pem",
         "app.key": "certificates/key.pem",
         "app.server_name": "localhost",
@@ -694,7 +694,7 @@ def test_a2a_http_and_websocket_actions_enforce_idam_actor_rbac(tmp_path):
         username="w28a723_a2a_unbound",
         name="W28A 723 A2A Unbound",
         email="w28a723-a2a-unbound@example.local",
-        password="A2aUserPass!723A",
+        password="<password>",
         groups=[],
         enforce_password_policy=False,
     )
@@ -710,7 +710,7 @@ def test_a2a_http_and_websocket_actions_enforce_idam_actor_rbac(tmp_path):
         username="w28a723_a2a_bound",
         name="W28A 723 A2A Bound",
         email="w28a723-a2a-bound@example.local",
-        password="A2aUserPass!723B",
+        password="<password>",
         groups=["default"],
         enforce_password_policy=False,
     )

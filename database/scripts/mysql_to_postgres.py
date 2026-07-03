@@ -21,14 +21,14 @@ import sys
 MYSQL_CONFIG = {
     'host': 'db1.db.example.com',
     'user': 'transparentborders',
-    'password': 'RiverTableOrange',
+    'password': '<password>',
     'database': 'transparentborders2'
 }
 
 POSTGRES_CONFIG = {
     'host': 'db2.db.example.com',
     'user': 'transparentborders',
-    'password': 'RiverTableOrange',
+    'password': '<password>',
     'database': 'postgres'  # Connect to postgres db first to create our db
 }
 

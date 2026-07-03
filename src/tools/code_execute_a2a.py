@@ -51,7 +51,7 @@ SUPPORTED_LANGUAGES = ("python", "node")
 # env overlay). The env-var form is CLOUD_DOG__<SECTION>__<KEY> uppercased,
 # e.g. CLOUD_DOG__AGENT__CODE_EXECUTE__CODE_RUNNER_BASE_URL.
 CONFIG_BASE_URL = "agent.code_execute.code_runner_base_url"
-CONFIG_API_KEY = "agent.code_execute.code_runner_api_key"
+CONFIG_API_KEY = "<api-key>"
 CONFIG_SKILL_ID = "agent.code_execute.skill_id"
 CONFIG_TIMEOUT = "agent.code_execute.timeout_seconds"
 

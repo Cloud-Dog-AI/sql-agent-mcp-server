@@ -206,7 +206,7 @@ class AuthTestSuite:
                     username='testuser',
                     name='Test User',
                     email='test@example.com',
-                    password='TestPassword123!',
+                    password='<password>',
                     groups=['default']
                 )
                 assert user.id is not None
@@ -272,7 +272,7 @@ class AuthTestSuite:
                     username='e2euser',
                     name='E2E User',
                     email='e2e@example.com',
-                    password='E2EPassword123!',
+                    password='<password>',
                     groups=['default']
                 )
                 # Login

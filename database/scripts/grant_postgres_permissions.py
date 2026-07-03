@@ -17,7 +17,7 @@ import sys
 POSTGRES_CONFIG = {
     'host': 'db2.db.example.com',
     'user': 'postgres',
-    'password': 'PadnigUdter8',
+    'password': '<password>',
     'database': 'postgres'
 }
 

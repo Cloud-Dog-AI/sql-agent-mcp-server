@@ -114,7 +114,7 @@ def test_login_logout_cycle_sets_and_clears_session_cookie(web_base_url, web_use
 def test_login_rejects_invalid_credentials(web_base_url, test_timeout):
     r = httpx.post(
         f"{web_base_url}/login",
-        json={"username": "invalid_user", "password": "invalid_password"},
+        json={"username": "invalid_user", "password": "<password>"},
         headers={"Content-Type": "application/json"},
         timeout=float(test_timeout),
         follow_redirects=False,

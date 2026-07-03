@@ -197,7 +197,7 @@ def test_endpoint_appends_a2a_tasks():
 
 def test_endpoint_not_double_appended():
     c = CodeExecuteA2AClient(
-        base_url="https://x.example/a2a/tasks", api_key="k"
+        base_url="https://x.example/a2a/tasks", api_key="<api-key>"
     )
     assert c.endpoint == "https://x.example/a2a/tasks"
 @pytest.mark.UT
@@ -313,7 +313,7 @@ def test_build_from_config_enabled():
     cfg = _FakeConfig(
         {
             "agent.code_execute.code_runner_base_url": "https://codemcpserver.example.com",
-            "agent.code_execute.code_runner_api_key": "k-from-config",
+            "agent.code_execute.code_runner_api_key": "<api-key>",
             "agent.code_execute.skill_id": "code.execute",
             "agent.code_execute.timeout_seconds": 120,
         }
@@ -337,7 +337,7 @@ def test_build_from_config_disabled_without_key():
 
 
 def test_build_from_config_disabled_without_url():
-    cfg = _FakeConfig({"agent.code_execute.code_runner_api_key": "k"})
+    cfg = _FakeConfig({"agent.code_execute.code_runner_api_key": "<api-key>"})
     assert build_from_config(cfg) is None
 
 

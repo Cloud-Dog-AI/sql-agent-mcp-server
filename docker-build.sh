@@ -26,7 +26,7 @@
 # Usage:
 #   docker-build.sh [VERSION] [--variant dev|public]
 #
-# PUBLICATION_TAG_SUFFIX (e.g. gitea-test, github-test) still appends an isolation
+# PUBLICATION_TAG_SUFFIX (e.g. public-test, github-test) still appends an isolation
 # suffix so publication-test images never collide with dev/release tags.
 set -euo pipefail
 
@@ -83,7 +83,7 @@ PIP_CONF=".pip.conf.build"
 CA_BUNDLE_FILE=".ca-bundle.build"
 
 # ── Publication tag isolation (W28A-831) ──────────────────────────
-# PUBLICATION_TAG_SUFFIX appends an isolation suffix (e.g. gitea-test,
+# PUBLICATION_TAG_SUFFIX appends an isolation suffix (e.g. public-test,
 # github-test) so publication test images never collide with dev/
 # release tags. Empty (the default) leaves behaviour unchanged.
 PUBLICATION_TAG_SUFFIX="${PUBLICATION_TAG_SUFFIX:-}"
@@ -114,7 +114,7 @@ echo "=========================================="
 # ── PyPI Configuration ───────────────────────────────────────────
 # Public variant: single public index (default public PyPI), passed to the build
 # as the PUBLIC_PYPI_INDEX_URL ARG. No internal index, no --extra-index-url
-# (PS-97 v1.1 §3.3 / §4). Dev variant: legacy internal Gitea PyPI default.
+# (PS-97 v1.1 §3.3 / §4). Dev variant: legacy internal public Git PyPI default.
 if [[ "${VARIANT}" == "public" ]]; then
   PUBLIC_PYPI_INDEX_URL="${PUBLIC_PYPI_INDEX_URL:-https://pypi.org/simple/}"
   PYPI_URL="${PYPI_URL:-${PUBLIC_PYPI_INDEX_URL}}"

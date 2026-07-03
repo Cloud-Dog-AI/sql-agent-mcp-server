@@ -38,8 +38,8 @@ CLOUD_DOG__API_SERVER__CORS_ORIGINS=http://localhost:8080
 # ── Database (target database to query) ──────────────────────────
 # Provide a SQLAlchemy-style URI for your own database.
 CLOUD_DOG__DB__URI=<your-database-uri-here>
-# Example: mysql+pymysql://user:password@db.example.com:3306/your_database
-# Example: postgresql+psycopg://user:password@db.example.com:5432/your_database
+# Example: mysql+pymysql://<user>:<redacted>@db.example.com:3306/your_database
+# Example: postgresql+psycopg://<user>:<redacted>@db.example.com:5432/your_database
 # Metadata / server-state DB (defaults to a local SQLite file inside the container)
 # CLOUD_DOG__DB__SERVER_DB_URI=sqlite3://./database/server.db
 

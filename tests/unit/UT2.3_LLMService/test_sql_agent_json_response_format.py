@@ -439,7 +439,7 @@ def test_builtin_show_all_tables_uses_real_table_listing_sql() -> None:
 
     agent = SQLAgent.__new__(SQLAgent)
     agent.logger = logging.getLogger("test_builtin_show_all_tables")
-    agent.db_uri = "mysql://user:pass@localhost/db"
+    agent.db_uri = "mysql://<user>:<redacted>@localhost/db"
     agent.db = _FakeDB()
     agent.system_prompt = "system"
     agent.context_summary = "context"

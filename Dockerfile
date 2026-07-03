@@ -93,7 +93,7 @@ RUN --mount=type=secret,id=pip_conf,target=/etc/pip.conf \
       cloud-dog-cache \
       cloud-dog-storage \
       "cloud-dog-agent>=0.1.0" && \
-    echo "✓ cloud_dog platform packages installed from public Gitea PyPI"
+    echo "✓ cloud_dog platform packages installed from public public Git PyPI"
 RUN python -c "from cloud_dog_api_kit.web.proxy import WebApiProxy; print('cloud-dog-api-kit WebApiProxy OK')"
 
 # Copy requirements and install remaining Python dependencies

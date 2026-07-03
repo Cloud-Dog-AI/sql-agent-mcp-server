@@ -174,7 +174,7 @@ wait_for_db() {
                 ;;
         esac
         # Extract host and port from URI
-        # Format: mysql://user:pass@host:port/db or postgresql://...
+        # Format: mysql://<user>:<redacted>@host:port/db or postgresql://...
         DB_HOST=$(echo "$CLOUD_DOG__DB__URI" | sed -E 's|.*@([^:/]+).*|\1|')
         DB_PORT=$(echo "$CLOUD_DOG__DB__URI" | sed -E 's|.*:([0-9]+)/.*|\1|')
         

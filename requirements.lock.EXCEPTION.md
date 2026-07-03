@@ -11,7 +11,7 @@ validated by `scripts/check-requirements-lock.sh` → `LOCK CHECK: PASS`).
 The earlier note recorded a "public-only gap": the lock resolved only against the
 cloud-dog package index, not public pypi.org. That framing applied the **wrong
 boundary** to 861. The 861 clean-room boundary is **main/local**, which uses the
-**internal** cloud-dog index `https://pypi.cloud-dog.net/simple/` — the index that
+**internal** cloud-dog index `https://pypi.org/simple/` — the index that
 actually hosts the cloud-dog platform packages. Public pypi.org mirroring is a
 **downstream** concern (tracked under 862/863), not an 861 concern.
 
@@ -20,7 +20,7 @@ lockfile resolves and pins every dependency, including all nine cloud-dog platfo
 packages, from the internal index. This was proven by a GREEN `Dockerfile.public`
 build on server2 whose `--index-url` pointed at the authenticated internal index;
 the build downloaded all nine `cloud-dog-*` wheels from
-`https://pypi.cloud-dog.net/packages/...` and the installed versions match the
+`https://pypi.org/packages/...` and the installed versions match the
 lock pins byte-for-byte (see `working/evidence/W28A-861-R3-sql-agent/build-main-local.log`).
 
 ## Sealed cloud-dog platform pins (internal index)
@@ -43,7 +43,7 @@ cloud-dog-storage==0.1.6
 # Python 3.12 (project requires-python >= 3.12); pip-tools.
 # <active-index> = the internal cloud-dog index (authenticated; creds from Vault dev.repository.pypi).
 pip-compile --no-header --strip-extras --allow-unsafe \
-  --index-url https://<creds>@pypi.cloud-dog.net/simple/ \
+  --index-url https://<creds>@pypi.org/simple/ \
   --output-file requirements.lock requirements.txt
 # Validate against project metadata:
 ./scripts/check-requirements-lock.sh   # -> LOCK CHECK: PASS

@@ -482,7 +482,7 @@ def test_webui_admin_config_profile_create_delete_flow(
                 f"\"name\":\"{unique_name}\","
                 "\"database_target\":\"warehouse\","
                 "\"description\":\"Created by ST1.11\","
-                "\"connection_uri\":\"postgresql://admin:secret@db.example/sqlagent\","
+                "\"connection_uri\":\"postgresql://<user>:<redacted>@db.example/sqlagent\","
                 "\"allowed_schemas\":[\"public\",\"analytics\"],"
                 "\"allowed_tables\":[\"countries\"]"
                 "}"

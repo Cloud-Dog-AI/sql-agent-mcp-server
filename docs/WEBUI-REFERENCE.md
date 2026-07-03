@@ -6,7 +6,7 @@ registry: service
 required: conditional
 when-applicable: ""
 template-last-updated: 2026-06-12
-template-owner: platform-standards
+template-owner: public-standards
 
 project: sql-agent-mcp-server
 doc-last-updated: 2026-06-12
@@ -53,7 +53,7 @@ List of static UI routes registered in `_SPA_ENTRY_ROUTES` (see AGENT-LESSONS fo
 
 ## Recovered domain content — `archive/2026-06-12/WEB_UI.md` (715 lines)
 
-_This section carries forward the full content of the archived predecessor doc verbatim. Topic checklist + SHA256 chain in `cloud-dog-ai-platform-standards/working/evidence/W28C-1710a/per-doc/sql-agent-mcp-server/WEB_UI.md.topics.tsv`. Archive contents are unchanged (sha256 stable)._
+_This section carries forward the full content of the archived predecessor doc verbatim. Topic checklist + SHA256 chain in `public release checklist/working/evidence/W28C-1710a/per-doc/sql-agent-mcp-server/WEB_UI.md.topics.tsv`. Archive contents are unchanged (sha256 stable)._
 
 # Web UI Documentation
 
@@ -741,7 +741,7 @@ Create custom views by:
 ## Support
 
 For issues or questions:
-- **Repository**: https://example.com/your-org/sql-agent-mcp-server
+- **Repository**: https://github.com/Cloud-Dog-AI/sql-agent-mcp-server
 - **License**: MIT
 
 ## Changelog

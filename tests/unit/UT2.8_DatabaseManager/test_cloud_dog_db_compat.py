@@ -45,7 +45,7 @@ def test_sqlite3_uri_maps_to_cloud_dog_db_sqlite_settings(tmp_path):
 
 
 def test_mysql_uri_maps_to_explicit_cloud_dog_db_settings():
-    uri = "mysql://user:pass@example.com:3306/sampledb"
+    uri = "mysql://<user>:<redacted>@example.com:3306/sampledb"
     settings = settings_from_db_uri(uri)
 
     assert settings.dialect.value == "mysql"
@@ -54,14 +54,14 @@ def test_mysql_uri_maps_to_explicit_cloud_dog_db_settings():
     assert settings.username == "user"
     assert settings.password.get_secret_value() == "pass"
     assert settings.database == "sampledb"
-    assert settings.to_sync_url().startswith("mysql+pymysql://user:pass@example.com:3306/sampledb")
+    assert settings.to_sync_url().startswith("mysql+pymysql://<user>:<redacted>@example.com:3306/sampledb")
 @pytest.mark.UT
 @pytest.mark.mcp
 @pytest.mark.req("FR-096")
 
 
 def test_postgresql_uri_maps_to_explicit_cloud_dog_db_settings():
-    uri = "postgresql://user:pass@example.com:5432/sampledb"
+    uri = "postgresql://<user>:<redacted>@example.com:5432/sampledb"
     settings = settings_from_db_uri(uri)
 
     assert settings.dialect.value == "postgresql"
@@ -70,4 +70,4 @@ def test_postgresql_uri_maps_to_explicit_cloud_dog_db_settings():
     assert settings.username == "user"
     assert settings.password.get_secret_value() == "pass"
     assert settings.database == "sampledb"
-    assert settings.to_sync_url().startswith("postgresql+psycopg://user:pass@example.com:5432/sampledb")
+    assert settings.to_sync_url().startswith("postgresql+psycopg://<user>:<redacted>@example.com:5432/sampledb")

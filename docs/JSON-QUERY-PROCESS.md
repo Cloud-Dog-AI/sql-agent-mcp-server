@@ -6,7 +6,7 @@ registry: service
 required: conditional
 when-applicable: "service offers JSON query"
 template-last-updated: 2026-06-12
-template-owner: platform-standards
+template-owner: public-standards
 
 project: sql-agent-mcp-server
 doc-last-updated: 2026-06-12

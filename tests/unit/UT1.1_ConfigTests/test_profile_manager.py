@@ -53,7 +53,7 @@ def test_profile_manager_create_list_update_delete_roundtrip(tmp_path: Path):
             "name": "analytics",
             "description": "Analytics warehouse",
             "database_target": "warehouse",
-            "connection_uri": "postgresql://sqlagent:secret@db.example/warehouse",
+            "connection_uri": "postgresql://<user>:<redacted>@db.example/warehouse",
             "allowed_schemas": ["public", "analytics"],
             "allowed_tables": ["countries", "facts"],
             "read_only": True,
@@ -66,7 +66,7 @@ def test_profile_manager_create_list_update_delete_roundtrip(tmp_path: Path):
     assert created.id
     assert created.name == "analytics"
     assert created.allowed_schemas == ["public", "analytics"]
-    assert created.to_dict()["connection_uri_masked"].startswith("postgresql://sqlagent:***@")
+    assert created.to_dict()["connection_uri_masked"].startswith("postgresql://<user>:<redacted>@")
 
     listed = manager.list_profiles()
     assert len(listed) == 1
@@ -85,7 +85,7 @@ def test_profile_manager_create_list_update_delete_roundtrip(tmp_path: Path):
     assert updated.description == "Analytics warehouse updated"
     assert updated.allowed_tables == ["countries"]
     assert updated.max_result_rows == 999
-    assert updated.connection_uri == "postgresql://sqlagent:secret@db.example/warehouse"
+    assert updated.connection_uri == "postgresql://<user>:<redacted>@db.example/warehouse"
 
     fetched = manager.get_profile(int(created.id))
     assert fetched is not None

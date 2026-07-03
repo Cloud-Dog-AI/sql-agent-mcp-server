@@ -328,7 +328,7 @@ _W28E-1806A Stream-A finalised on 2026-06-18: requirement, use-case, semantic te
 | `FR-99` | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | **PASS** |
 ## Section C — WebUI + E2E coverage
 
-Stream-C evidence source: `cloud-dog-ai-platform-standards/working/evidence/W28E-1806C/current/`. Official local Docker Playwright: `07-local-docker-playwright-junit.xml` with 58 tests, 58 passed, 0 failed, 0 skipped. Supporting matrices: `02-playwright-coverage-matrix.tsv`, `03-axe-a11y-evidence.tsv`, `04-url-canonical-audit.tsv`, and `05-observation-closure-matrix.tsv`.
+Stream-C evidence source: `public release checklist/working/evidence/W28E-1806C/current/`. Official local Docker Playwright: `07-local-docker-playwright-junit.xml` with 58 tests, 58 passed, 0 failed, 0 skipped. Supporting matrices: `02-playwright-coverage-matrix.tsv`, `03-axe-a11y-evidence.tsv`, `04-url-canonical-audit.tsv`, and `05-observation-closure-matrix.tsv`.
 
 | page_or_flow | role | uc_id | playwright_spec | screenshot_or_raw_evidence | axe_a11y | style_conformance | url_canonical | positive_assertion | negative_assertion | webui_observation_closed | preprod_url_smoke | verdict |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|

@@ -192,7 +192,7 @@ async def test_profile_crud_is_consistent_across_api_mcp_a2a_and_audit(
                     "name": f"cfg_profile_{unique}",
                     "description": "Config CRUD profile",
                     "database_target": "warehouse",
-                    "connection_uri": "postgresql://sqlagent:secret@db.example/sqlagent",
+                    "connection_uri": "postgresql://<user>:<redacted>@db.example/sqlagent",
                     "allowed_schemas": ["public"],
                     "allowed_tables": ["countries"],
                     "read_only": True,

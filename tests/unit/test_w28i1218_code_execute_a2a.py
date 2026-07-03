@@ -89,7 +89,7 @@ def _patch_httpx(monkeypatch):
 
 def _client(**kw):
     return CodeExecuteA2AClient(
-        base_url="https://codemcpserver0.cloud-dog.net",
+        base_url="https://codemcpserver.example.com",
         api_key="test-key-123",
         **kw,
     )
@@ -189,7 +189,7 @@ def _client(**kw):
 @pytest.mark.mcp
 @pytest.mark.req("FR-096")
 def test_endpoint_appends_a2a_tasks():
-    assert _client().endpoint == "https://codemcpserver0.cloud-dog.net/a2a/tasks"
+    assert _client().endpoint == "https://codemcpserver.example.com/a2a/tasks"
 @pytest.mark.UT
 @pytest.mark.mcp
 @pytest.mark.req("FR-096")
@@ -210,7 +210,7 @@ def test_execute_request_shape_and_completed_surfaced():
 
     call = _FakeAsyncClient.last_call
     # Correct A2A endpoint
-    assert call["url"] == "https://codemcpserver0.cloud-dog.net/a2a/tasks"
+    assert call["url"] == "https://codemcpserver.example.com/a2a/tasks"
     # API key header (configured, not user-supplied)
     assert call["headers"]["X-API-Key"] == "test-key-123"
     assert call["headers"]["Content-Type"] == "application/json"
@@ -312,7 +312,7 @@ class _FakeConfig:
 def test_build_from_config_enabled():
     cfg = _FakeConfig(
         {
-            "agent.code_execute.code_runner_base_url": "https://codemcpserver0.cloud-dog.net",
+            "agent.code_execute.code_runner_base_url": "https://codemcpserver.example.com",
             "agent.code_execute.code_runner_api_key": "k-from-config",
             "agent.code_execute.skill_id": "code.execute",
             "agent.code_execute.timeout_seconds": 120,
@@ -320,7 +320,7 @@ def test_build_from_config_enabled():
     )
     client = build_from_config(cfg)
     assert client is not None
-    assert client.endpoint == "https://codemcpserver0.cloud-dog.net/a2a/tasks"
+    assert client.endpoint == "https://codemcpserver.example.com/a2a/tasks"
 @pytest.mark.UT
 @pytest.mark.mcp
 @pytest.mark.req("FR-096")

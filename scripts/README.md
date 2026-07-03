@@ -62,8 +62,8 @@ python3 scripts/force_table_rebuild.py table1 table2 --execute
 **Usage:**
 ```bash
 python3 scripts/migrate_database.py \
-  --source mysql://user:pass@host/db \
-  --target postgresql://user:pass@host/db \
+  --source mysql://<user>:<redacted>@host/db \
+  --target postgresql://<user>:<redacted>@host/db \
   --tables table1,table2
 ```
 **Inputs:**

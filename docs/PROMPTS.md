@@ -6,7 +6,7 @@ registry: service
 required: conditional
 when-applicable: "LLM-using service"
 template-last-updated: 2026-06-12
-template-owner: platform-standards
+template-owner: public-standards
 
 project: sql-agent-mcp-server
 doc-last-updated: 2026-06-18
@@ -1103,7 +1103,7 @@ GROUP BY DATE(created_at);
 ## Support
 
 For prompt-related issues or questions:
-- **Repository:** https://example.com/your-org/sql-agent-mcp-server
+- **Repository:** https://github.com/Cloud-Dog-AI/sql-agent-mcp-server
 - **Documentation:** `./docs/`
 - **Tests:** `tests/NEW_TEST_SUITE_1_5.md`, `tests/validate_prompt_substitution.py`
 

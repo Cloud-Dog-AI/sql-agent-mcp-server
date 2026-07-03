@@ -2,7 +2,7 @@
   "database": {
     "dialect": "mysql",
     "description": "This database aggregates 14 table(s): annual_vacation_days, aon_medical_trend_rates_2024_25, corruption_perceptions_index, countries_iso_codes, environmental_vulnerability___notre_dame, fragile_state_index_2023, freedom_house_indices, gallup_world_happiness_index, global_state_of_democracy_indicators, iqair_air_pollution. In the majority of nations, including all industrialised nations except the United States, advances in employee relations have seen the introduction of statutory agreements for minimum employee leave from work\u2014that is the amount of entitlement to paid vacation and public holidays. Companies may offe Aon\u2019s Global Medical Trend Rates Report are produced annually and provide estimated medical trend rate forecasts for over 100 countries and locations around the world. Aon professionals are asked for their insights on how they expect medical rates to change, based on their consultations with clients",
-    "metadata_source": "mysql://transparentborders:RiverTableOrange@db1.db.example.com:3306/transparentborders2.metadata",
+    "metadata_source": "mysql://<user>:<redacted>@db1.db.example.com:3306/transparentborders2.metadata",
     "scope": "This database contains country-level data across 14 tables, covering social, economic, environmental, and health-related indicators. It provides insights into global trends, governance, well-being, and vulnerability factors, enabling analysis of cross-country comparisons, policy impacts, and societal challenges.",
     "scale": {
       "total_tables": 14,

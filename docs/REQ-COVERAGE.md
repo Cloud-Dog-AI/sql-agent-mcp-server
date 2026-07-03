@@ -37,7 +37,7 @@ Stream-C adds fresh execution evidence for the WebUI/E2E release slice:
 
 | Evidence ID | Requirements covered | Surfaces | Result | Evidence |
 |---|---|---|---|---|
-| `W28E-1806C-PW-LOCAL-DOCKER` | `FR-52` to `FR-63`, `CSR-035`, `WSC-001` to `WSC-020`, `WURL-001` to `WURL-014` | WebUI/API/MCP/A2A | PASS | `cloud-dog-ai-platform-standards/working/evidence/W28E-1806C/current/07-local-docker-playwright-junit.xml` |
+| `W28E-1806C-PW-LOCAL-DOCKER` | `FR-52` to `FR-63`, `CSR-035`, `WSC-001` to `WSC-020`, `WURL-001` to `WURL-014` | WebUI/API/MCP/A2A | PASS | `public release checklist/working/evidence/W28E-1806C/current/07-local-docker-playwright-junit.xml` |
 | `W28E-1806C-PW-URL-A11Y` | `PS-WEBUI-URL-CANONICAL`, `PS-WEBUI-STYLE-COMPONENTS` | WebUI | PASS | `03-axe-a11y-evidence.tsv`, `04-url-canonical-audit.tsv` |
 | `W28E-1806C-PW-SCALE` | `FR-104`, `FR-105`, `UC-81`, `UC-82`, `UC-83` | API/WebUI | PASS | `06-phase2-scale.spec.ts`, `p2-01-all-48-tables.json`, `p2-02-no-skipped-tables.json` |
 | `W28E-1806C-PW-MCP-A2A` | `UC-62`, `UC-63`, `UC-64` to `UC-76` | MCP/A2A/WebUI | PASS | `05-mcp-a2a.spec.ts`, `05m-logs.json` |

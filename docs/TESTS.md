@@ -38,7 +38,7 @@ Natural-language-to-SQL orchestration with API, Web, MCP, and A2A contracts, con
 
 | Test ID | Tier | Requirement | Surface | Command | Latest result |
 |---|---|---|---|---|---|
-| `W28E-1806C-PW-LOCAL-DOCKER` | AT | `FR-52` to `FR-63`, `CSR-035`, `WSC-001` to `WSC-020`, `WURL-001` to `WURL-014` | WebUI/API/MCP/A2A | `cd tests/e2e/w28e && npx playwright test` | 58 passed, 0 failed, 0 skipped; JUnit: `cloud-dog-ai-platform-standards/working/evidence/W28E-1806C/current/07-local-docker-playwright-junit.xml` |
+| `W28E-1806C-PW-LOCAL-DOCKER` | AT | `FR-52` to `FR-63`, `CSR-035`, `WSC-001` to `WSC-020`, `WURL-001` to `WURL-014` | WebUI/API/MCP/A2A | `cd tests/e2e/w28e && npx playwright test` | 58 passed, 0 failed, 0 skipped; JUnit: `public release checklist/working/evidence/W28E-1806C/current/07-local-docker-playwright-junit.xml` |
 | `W28E-1806C-PW-URL-A11Y` | AT | `PS-WEBUI-URL-CANONICAL`, `PS-WEBUI-STYLE-COMPONENTS` | WebUI | `npx playwright test 07-url-style-a11y.spec.ts` | 18 canonical page captures, 19 legacy 308 redirect rows, zero serious or critical axe findings |
 | `W28E-1806C-PW-SCALE` | AT | `FR-104`, `FR-105`, `UC-81`, `UC-82`, `UC-83` | WebUI/API | `npx playwright test 06-phase2-scale.spec.ts` | 48-table production context gate passed; no skipped or empty tables |
 | `W28E-1806C-PW-MCP-A2A` | AT | `UC-62`, `UC-63`, `UC-64` to `UC-76` | WebUI/MCP/A2A | `npx playwright test 05-mcp-a2a.spec.ts` | MCP console, A2A console, RBAC cleanup, and audit checks passed |

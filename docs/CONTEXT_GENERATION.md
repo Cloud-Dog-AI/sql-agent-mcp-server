@@ -16,7 +16,7 @@ The SQL Agent MCP Server uses an intelligent context generation system that auto
 1. [Context Generation Architecture](#context-generation-architecture)
 2. [Multi-Source Metadata Processing](#multi-source-metadata-processing)
 3. [Context Building Process](#context-building-process)
-4. [LLM-Enhanced Metadata Integration](#llm-enhanced-metadata-integration)
+4. [LLM-Enhanced Metadata Integration](#llm-enhancement)
 5. [Field Analysis](#field-analysis)
 6. [Auto-Enrichment Loop](#auto-enrichment-loop)
 7. [Quality Validation](#quality-validation)

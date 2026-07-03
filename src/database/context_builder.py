@@ -3329,7 +3329,7 @@ JSON schema (example shape):
             # Check if metadata_table is a full URI (different database)
             if '://' in self.metadata_table:
                 # Parse URI to extract database and table separately
-                # Format: mysql://user:pass@host:port/database.table
+                # Format: mysql://<user>:<redacted>@host:port/database.table
                 # Need to split database and table, then connect to database only
                 uri_parts = self.metadata_table.split('://')
                 if len(uri_parts) != 2:

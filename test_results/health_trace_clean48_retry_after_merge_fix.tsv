@@ -1,2 +1,0 @@
-ts	elapsed_s	status	ready	phase	percent	tables	fields	message
-2026-03-09T17:48:39	0.0	error	false	error	100.0	0/0	0/0	Context rebuild failed: Context rebuild finished but build_in_progress still True

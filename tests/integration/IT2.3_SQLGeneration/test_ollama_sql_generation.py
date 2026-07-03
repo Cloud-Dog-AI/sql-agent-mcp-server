@@ -562,7 +562,7 @@ Examples:
   
   # Custom database
   python3 tests/test_ollama_sql_generation.py \\
-    --db-uri "mysql+pymysql://user:pass@localhost/transparentborders"
+    --db-uri "mysql+pymysql://<user>:<redacted>@localhost/transparentborders"
   
   # Verbose logging
   python3 tests/test_ollama_sql_generation.py --verbose
@@ -583,7 +583,7 @@ Examples:
     
     parser.add_argument(
         '--db-uri',
-        default=DATABASE_URI or 'mysql+pymysql://root:CloudDog@db.example.com:3306/transparentborders',
+        default=DATABASE_URI or 'mysql+pymysql://<user>:<redacted>@db.example.com:3306/transparentborders',
         help='Database URI for execution'
     )
     

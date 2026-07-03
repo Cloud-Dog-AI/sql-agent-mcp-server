@@ -5,7 +5,7 @@
 #   pip install --index-url https://<index>/simple/ -r requirements.lock
 # (cloud-dog platform packages must be available on the active index — see EXTERNAL-BUILD.md).
 # Resolution NOTE (W28A-861-R3): sealed against the main/local internal cloud-dog index
-# (https://pypi.cloud-dog.net/simple/), which hosts the cloud-dog-* platform packages.
+# (https://pypi.org/simple/), which hosts the cloud-dog-* platform packages.
 # Proven by a GREEN Dockerfile.public build on server2; installed versions match these
 # pins byte-for-byte. See requirements.lock.EXCEPTION.md (exception RESOLVED).
 

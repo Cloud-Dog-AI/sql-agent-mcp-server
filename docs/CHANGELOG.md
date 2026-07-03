@@ -16,7 +16,7 @@ _Created by W28C-1710a recovery to receive carry-forward content from `archive/2
 
 ## Recovered domain content — `archive/2026-06-12/STATUS.md` (36 lines)
 
-_This section carries forward the full content of the archived predecessor doc verbatim. Topic checklist + SHA256 chain in `cloud-dog-ai-platform-standards/working/evidence/W28C-1710a/per-doc/sql-agent-mcp-server/STATUS.md.topics.tsv`. Archive contents are unchanged (sha256 stable)._
+_This section carries forward the full content of the archived predecessor doc verbatim. Topic checklist + SHA256 chain in `public release checklist/working/evidence/W28C-1710a/per-doc/sql-agent-mcp-server/STATUS.md.topics.tsv`. Archive contents are unchanged (sha256 stable)._
 
 Updated: 2026-03-10
 
@@ -60,7 +60,7 @@ Evidence pointers:
 
 ## Recovered domain content — `archive/2026-06-12/TASKS.md` (16 lines)
 
-_This section carries forward the full content of the archived predecessor doc verbatim. Topic checklist + SHA256 chain in `cloud-dog-ai-platform-standards/working/evidence/W28C-1710a/per-doc/sql-agent-mcp-server/TASKS.md.topics.tsv`. Archive contents are unchanged (sha256 stable)._
+_This section carries forward the full content of the archived predecessor doc verbatim. Topic checklist + SHA256 chain in `public release checklist/working/evidence/W28C-1710a/per-doc/sql-agent-mcp-server/TASKS.md.topics.tsv`. Archive contents are unchanged (sha256 stable)._
 
 # Tasks
 

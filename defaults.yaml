@@ -216,11 +216,11 @@ llm:
 
 # Database Connection Configuration
 db:
-  uri: ""  # REQUIRED - must be set (e.g., mysql://user:pass@host/db) - main data database
+  uri: ""  # REQUIRED - must be set (e.g., mysql://<user>:<redacted>@host/db) - main data database
   
   # Internal server database (jobs, query history, etc.)
   # Priority: server_db_uri (if set) → server_db (converted to sqlite3:// URI)
-  server_db_uri: ""  # Optional - Full URI for server database (e.g., sqlite3://./database/server.db, mysql://user:pass@host/serverdb)
+  server_db_uri: ""  # Optional - Full URI for server database (e.g., sqlite3://./database/server.db, mysql://<user>:<redacted>@host/serverdb)
   server_db: "./database/server.db"  # Fallback - Path for SQLite database (used if server_db_uri not set)
   
   purge_max_age: "30d"

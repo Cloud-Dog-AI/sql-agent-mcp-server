@@ -15,6 +15,6 @@
 
 The Stream-C evidence pack is under:
 
-`cloud-dog-ai-platform-standards/working/evidence/W28E-1806C/current/`
+`public release checklist/working/evidence/W28E-1806C/current/`
 
 Release closure requires pushed source/UI/evidence commits, preprod digest parity, preprod smoke, checksum verification, and final evidence validator PASS.

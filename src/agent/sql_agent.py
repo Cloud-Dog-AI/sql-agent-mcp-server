@@ -48,7 +48,7 @@ from src.cache.sql_agent_cache import (
     cached_sql_generation,
     run_sync,
 )
-from src.agent.tool_adapters import get_tool_adapter
+from src.agent.tool_adapters import get_tool_adapter, _strip_think
 from src.llm.llm_service import LLMService
 from src.tools import ContextQueryTool
 from src.utils.platform_storage import ensure_dir, list_dir, read_json, resolve_path, write_json
@@ -259,6 +259,11 @@ class SQLAgent:
             return True
 
         return False
+
+    @staticmethod
+    def _format_user_visible_sql_answer(sql_query: str, sql_result: Any) -> str:
+        """Format a user-facing answer without internal reasoning diagnostics."""
+        return f"```sql\n{sql_query}\n```\n\n[Query Result]\n{sql_result}"
 
     @staticmethod
     def _requires_regional_pm25_cannot_answer(question: str) -> bool:
@@ -4843,8 +4848,9 @@ JOIN PLAN:
 {recommendations_section}
 """
             
-            # Format final answer with results (same format as direct flow)
-            final_answer = thinking_text + f"\n\n```sql\n{chosen_sql}\n```\n\n[Query Result]\n{sql_result}"
+            # Keep diagnostic reasoning in the dedicated thinking field only.
+            # The API answer is user-visible and must not leak internal flow state.
+            final_answer = self._format_user_visible_sql_answer(chosen_sql, sql_result)
             
             # Save response to file (for /job/{job_id} endpoint)
             system_prompt_full = discovery_template + "\n\n---\n\n" + sql_gen_template
@@ -5430,8 +5436,13 @@ Corrected question:"""
             # DEBUG: Log extracted SQL
             if job_id and sql_query:
                 self.logger.debug(f"[{job_id}] EXTRACTED SQL: {sql_query[:500]}")
-            
-            final_answer = ai_response
+
+            # Never surface model reasoning to the user: strip <think>/<thinking>
+            # blocks from the raw response before it becomes the user-visible
+            # answer (the full reasoning trace is preserved separately in
+            # full_thinking_with_tool_calls). Prevents <thinking> leaking when SQL
+            # extraction fails and the raw response is returned (W28M-1624).
+            final_answer = _strip_think(ai_response)
             max_attempts = int(self.config.get('query.auto_retry_max_attempts', '3'))
             auto_retry_raw = self.config.get('query.auto_retry_on_error', True)
             if isinstance(auto_retry_raw, bool):
@@ -5556,7 +5567,7 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                                 # Success! Use the new SQL
                                 sql_query = retry_sql
                                 ai_response = retry_response
-                                final_answer = retry_response
+                                final_answer = _strip_think(retry_response)
                                 if job_id:
                                     self.logger.info(f"[{job_id}]  Retry succeeded - SQL validated!")
                             else:
@@ -5696,7 +5707,7 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                         self.logger.info(f'sql="{clean_sql[:200]}"')
                     
                     sql_result = self.db.run(sql_query)
-                    final_answer = f"{ai_response}\n\n[Query Result]\n{sql_result}"
+                    final_answer = f"{_strip_think(ai_response)}\n\n[Query Result]\n{sql_result}"
                     sql_execution_succeeded = True
                     
                     if job_id:

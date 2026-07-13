@@ -55,6 +55,13 @@ tests/
 # CI/CD
 .github/
 
+# Build/ops-only scripts must never enter the public image
+# (docker-build.sh references the internal corporate CA path).
+docker-build.sh
+local-docker-server.sh
+conftest.py
+scripts/validate-vault.sh
+
 # OS
 .DS_Store
 Thumbs.db

@@ -59,6 +59,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import BaseRoute
 
 from src.auth.permissions import Permission, has_permission
+from src.cache.sql_agent_cache import cache_key, get_cache_manager
 from src.utils.platform_storage import exists
 
 
@@ -222,6 +223,29 @@ class MCPServerSSE:
             minimum=1.0,
             maximum=None,
         )
+        # Result-cache TTL: an identical (question, profile) query returns the cached
+        # result instantly and identically on repeat within this window (W28M-1633).
+        try:
+            self.query_result_cache_ttl_seconds = max(
+                1, int(self.config.get("cache.query_result_ttl_seconds",
+                                       self.config.get("cache.ttl_seconds", 86400)))
+            )
+        except (TypeError, ValueError):
+            self.query_result_cache_ttl_seconds = 86400
+        # Each sql-agent server (api/web/mcp/a2a) runs as a SEPARATE process and the
+        # cloud_dog_cache manager is a per-process global. The API server initialises
+        # its own; the MCP server process must initialise its own too, otherwise
+        # get_cache_manager() returns None here and query-result caching is a no-op.
+        try:
+            from cloud_dog_cache import (
+                get_cache_manager as _gcm,
+                init_cache_from_config as _init_cache_from_config,
+            )
+
+            if _gcm() is None:
+                _init_cache_from_config()
+        except Exception:  # noqa: BLE001 — cache init must never block server startup
+            pass
         self.proxy_verify_tls = bool(self._require("mcp_server.proxy_verify_tls"))
         self.healthcheck_timeout_seconds = float(self._require("mcp_server.healthcheck_timeout_seconds"))
         self.poll_interval_seconds = float(self._require("mcp_server.poll_interval_seconds"))
@@ -991,25 +1015,63 @@ class MCPServerSSE:
         raise RuntimeError(f"Timed out waiting for job completion (last status={last_status})")
 
     # --- query_database (sync path; wait=false is handled by async_job_store) ---
-    async def _t_query_database(self, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    async def _cached_query(
+        self,
+        payload: Dict[str, Any],
+        request: Request,
+        *,
+        timeout_seconds: float,
+    ) -> Dict[str, Any]:
+        """Submit+wait for a query, caching the RESULT keyed by the query body.
+
+        An identical (question, profile, use_history, agent_strategy) request returns
+        the cached result instantly and identically on repeat within the TTL, instead
+        of re-running the full NL->SQL generation + execution each time (which is slow
+        and non-deterministic). Only successful, completed results are cached; callers
+        can bypass with payload {"no_cache": true}. Cache failures never break the query.
+        """
+        body = self._query_body_from_payload(payload)
+        manager = get_cache_manager()
+        use_cache = (
+            manager is not None
+            and getattr(manager, "enabled", False)
+            and not bool(payload.get("no_cache"))
+        )
+        key: Optional[str] = None
+        if use_cache:
+            try:
+                key = cache_key("sql_agent.query_result", params=body)
+                hit = await manager.get(key)
+                if hit is not None:
+                    return hit
+            except Exception:  # noqa: BLE001 — cache must never break the query path
+                use_cache = False
+                key = None
         headers, _body, submit = await self._submit_query_job(payload, request)
-        return await self._wait_for_query_result(
+        result = await self._wait_for_query_result(
             job_id=str(submit["job_id"]),
             headers=headers,
             profile_audit=submit.get("profile_audit"),
-            timeout_seconds=self.sync_budget_seconds,
+            timeout_seconds=timeout_seconds,
             return_budget_result=True,
         )
+        if use_cache and key and isinstance(result, dict) and not result.get("isError"):
+            try:
+                await manager.set(
+                    key,
+                    result,
+                    ttl=self.query_result_cache_ttl_seconds,
+                    tags=("sql_query_result",),
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        return result
+
+    async def _t_query_database(self, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+        return await self._cached_query(payload, request, timeout_seconds=self.sync_budget_seconds)
 
     async def _t_query_database_long(self, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
-        headers, _body, submit = await self._submit_query_job(payload, request)
-        return await self._wait_for_query_result(
-            job_id=str(submit["job_id"]),
-            headers=headers,
-            profile_audit=submit.get("profile_audit"),
-            timeout_seconds=self.long_sync_budget_seconds,
-            return_budget_result=True,
-        )
+        return await self._cached_query(payload, request, timeout_seconds=self.long_sync_budget_seconds)
 
     async def _t_query_database_async(self, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
         _headers, body, submit = await self._submit_query_job(payload, request)
@@ -1028,14 +1090,7 @@ class MCPServerSSE:
         return self._text_result(json.dumps(result))
 
     async def _t_query_database_async_blocking(self, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
-        headers, _body, submit = await self._submit_query_job(payload, request)
-        return await self._wait_for_query_result(
-            job_id=str(submit["job_id"]),
-            headers=headers,
-            profile_audit=submit.get("profile_audit"),
-            timeout_seconds=self.long_sync_budget_seconds,
-            return_budget_result=True,
-        )
+        return await self._cached_query(payload, request, timeout_seconds=self.long_sync_budget_seconds)
 
     async def _t_w28a_692_lifecycle_job(self, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
         headers = await self._resolve_proxy_headers(request)
@@ -1394,6 +1449,29 @@ class MCPServerSSE:
                 return JSONResponse(status_code=401, content={"detail": "Authentication required"})
             if not user or not has_permission(user, api_key, Permission.SQL_READ):
                 return JSONResponse(status_code=403, content={"detail": "Permission denied: sql.read"})
+            if request.method == "POST" and request.url.path in {self.base_path or "/mcp", "/messages", "/"}:
+                body = await request.body()
+                try:
+                    payload = json.loads(body.decode("utf-8")) if body else {}
+                except Exception:
+                    payload = {}
+                if isinstance(payload, dict) and payload.get("method") == "tools/call":
+                    params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
+                    tool_name = str(params.get("name") or "")
+                    if tool_name.startswith("admin_") and not getattr(user, "is_system_admin", False):
+                        return JSONResponse(
+                            status_code=403,
+                            content={
+                                "jsonrpc": "2.0",
+                                "id": payload.get("id"),
+                                "error": {"code": -32003, "message": "Forbidden: admin role required"},
+                            },
+                        )
+
+                async def _receive():
+                    return {"type": "http.request", "body": body, "more_body": False}
+
+                request = Request(request.scope, _receive)
             request.state.sql_agent_user = user
             request.state.sql_agent_api_key = api_key
             return await call_next(request)
@@ -1476,6 +1554,44 @@ class MCPServerSSE:
                 or str(request.headers.get("Authorization") or "").strip().lower().startswith("bearer ")
             )
             if has_api_credential:
+                body = await request.body()
+                try:
+                    payload = json.loads(body.decode("utf-8")) if body else {}
+                except Exception:
+                    payload = {}
+                if isinstance(payload, dict) and payload.get("method") == "tools/call":
+                    params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
+                    tool_name = str(params.get("name") or "")
+                    if tool_name.startswith("admin_") and self._idam_api_key_manager and self._idam_user_manager:
+                        client_key = _normalise_forwarded_actor_key(
+                            request.headers.get(self.client_api_key_header),
+                            client_header_name=self.client_api_key_header,
+                        ) or _normalise_forwarded_actor_key(
+                            request.headers.get("X-Client-API-Key"),
+                            client_header_name=self.client_api_key_header,
+                        ) or _normalise_forwarded_actor_key(
+                            request.headers.get("X-API-Key"),
+                            client_header_name=self.client_api_key_header,
+                        )
+                        bearer = str(request.headers.get("Authorization") or "").strip()
+                        if not client_key and bearer.lower().startswith("bearer "):
+                            client_key = bearer.split(" ", 1)[1].strip()
+                        api_key = self._idam_api_key_manager.verify_api_key(client_key or "")
+                        user = self._idam_user_manager.get_user_by_id(int(api_key.user_id)) if api_key else None
+                        if not user or not getattr(user, "is_system_admin", False):
+                            return JSONResponse(
+                                status_code=403,
+                                content={
+                                    "jsonrpc": "2.0",
+                                    "id": payload.get("id"),
+                                    "error": {"code": -32003, "message": "Forbidden: admin role required"},
+                                },
+                            )
+
+                async def _receive():
+                    return {"type": "http.request", "body": body, "more_body": False}
+
+                request = Request(request.scope, _receive)
                 return await call_next(request)
             if request.cookies.get("session_id"):
                 return JSONResponse(
@@ -1523,7 +1639,11 @@ class MCPServerSSE:
             tools_catalogue_route="/mcp/tools",
         )
 
-        app.add_event_handler("shutdown", self._shutdown)
+        add_event_handler = getattr(app, "add_event_handler", None)
+        if add_event_handler is not None:
+            add_event_handler("shutdown", self._shutdown)
+        else:
+            app.router.add_event_handler("shutdown", self._shutdown)
         return app
 
     async def _shutdown(self) -> None:

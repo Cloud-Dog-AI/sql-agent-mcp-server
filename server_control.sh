@@ -27,7 +27,7 @@ CURRENT_UID="$(id -u)"
 if [ -x "$SCRIPT_DIR/.venv/bin/python" ]; then
     PYTHON_BIN="$SCRIPT_DIR/.venv/bin/python"
 else
-    PYTHON_BIN="python3"
+    PYTHON_BIN="${GUARD_PYTHON:-python3}"
 fi
 
 # Configuration

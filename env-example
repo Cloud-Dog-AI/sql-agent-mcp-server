@@ -137,17 +137,17 @@ CLOUD_DOG__LLM__MODEL=qwen3:14b
 # DATABASE CONFIGURATION
 # ============================================================================
 # Database connection URI (REQUIRED)
-# Format: dialect://<user>:<redacted>@host:port/database
+# Format: dialect://user:password@host:port/database
 # Examples:
-#   MySQL:      mysql://<user>:<redacted>@localhost:3306/mydb
-#   PostgreSQL: postgresql://<user>:<redacted>@localhost:5432/mydb
+#   MySQL:      mysql://user:pass@localhost:3306/mydb
+#   PostgreSQL: postgresql://user:pass@localhost:5432/mydb
 #   SQLite:     sqlite:///path/to/database.db
 CLOUD_DOG__DB__URI=
 
 # Database metadata source (optional - for enhanced context)
 # Can be: table name, file path, or inline text
 # Examples:
-#   Table:  mysql://<user>:<redacted>@host:port/database.table_name
+#   Table:  mysql://user:pass@host:port/database.table_name
 #   File:   file:///path/to/metadata.md
 #   Inline: "This database contains..."
 # Default: empty (no additional metadata)
@@ -157,8 +157,8 @@ CLOUD_DOG__DB__METADATA_TABLE=
 # Priority: SERVER_DB_URI (if set) → SERVER_DB path (converted to sqlite3:// URI)
 # Examples:
 #   SQLite:     sqlite3://./database/server.db
-#   MySQL:      mysql+pymysql://<user>:<redacted>@localhost:3306/serverdb
-#   PostgreSQL: postgresql://<user>:<redacted>@localhost:5432/serverdb
+#   MySQL:      mysql+pymysql://user:pass@localhost:3306/serverdb
+#   PostgreSQL: postgresql://user:pass@localhost:5432/serverdb
 # Default: empty (uses SERVER_DB path below)
 #CLOUD_DOG__DB__SERVER_DB_URI=sqlite3://./database/server.db
 
@@ -437,7 +437,7 @@ CLOUD_DOG__WEB_SERVER__PASSWORD=test-password
 # set. Do NOT hardcode the API key in committed files; supply it via the
 # runtime env / secret store.
 #   Base URL of the code-runner producer (no trailing /a2a/tasks needed):
-#CLOUD_DOG__AGENT__CODE_EXECUTE__CODE_RUNNER_BASE_URL=https://codemcpserver.example.com
+#CLOUD_DOG__AGENT__CODE_EXECUTE__CODE_RUNNER_BASE_URL=https://<code-runner-host>.example.com
 #   API key for code-runner (X-API-Key header). Inject at runtime; never commit.
 #CLOUD_DOG__AGENT__CODE_EXECUTE__CODE_RUNNER_API_KEY=
 #   A2A skill id on the producer (default: code.execute)

@@ -5346,14 +5346,18 @@ async def admin_create_user(
     if not groups:
         groups = ["default"]
 
-    user = um.create_user(
-        username=username,
-        name=name,
-        email=email,
-        password=password,
-        is_system_admin=is_system_admin,
-        groups=groups,
-    )
+    try:
+        user = um.create_user(
+            username=username,
+            name=name,
+            email=email,
+            password=password,
+            is_system_admin=is_system_admin,
+            groups=groups,
+        )
+    except ValueError as exc:
+        # Password-policy / validation failures are client input errors — surface as 400.
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     _audit_admin_mutation(
         request,
         action="create",
@@ -5401,7 +5405,24 @@ async def admin_update_user(request: Request, user_id: int, body: dict = Body(..
 
     updated = um.update_user(user)
     if "password" in body and str(body.get("password") or "").strip():
-        um.change_password(int(user_id), str(body.get("password")), old_password=None)
+        new_password = str(body.get("password"))
+        # Idempotent no-op: re-applying the current password is not a change and must
+        # not trip the password-history ("recently used") guard. Skip when the supplied
+        # password already matches the stored hash.
+        password_unchanged = False
+        try:
+            pm = getattr(um, "password_manager", None)
+            if pm is not None and getattr(user, "password_hash", None):
+                password_unchanged = bool(pm.password_matches(new_password, user.password_hash))
+        except Exception:
+            password_unchanged = False
+        if not password_unchanged:
+            try:
+                um.change_password(int(user_id), new_password, old_password=None)
+            except ValueError as exc:
+                # Password-policy / history validation failures are client input errors,
+                # not server faults — surface them as 400 instead of an unhandled 500.
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
     if "groups" in body:
         group_names = body.get("groups") or []
         if not isinstance(group_names, list):

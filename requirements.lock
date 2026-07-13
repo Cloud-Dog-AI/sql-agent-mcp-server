@@ -3,21 +3,16 @@
 # Source: requirements.txt (authoritative project metadata).
 # Index-agnostic: install with a single active index, e.g.
 #   pip install --index-url https://<index>/simple/ -r requirements.lock
-# (cloud-dog platform packages must be available on the active index — see EXTERNAL-BUILD.md).
-# Resolution NOTE (W28A-861-R3): sealed against the main/local internal cloud-dog index
-# (https://pypi.org/simple/), which hosts the cloud-dog-* platform packages.
-# Proven by a GREEN Dockerfile.public build on server2; installed versions match these
-# pins byte-for-byte. See requirements.lock.EXCEPTION.md (exception RESOLVED).
-
+# Cloud-Dog platform packages must be available on the active index — see EXTERNAL-BUILD.md.
+# Regenerated for W28R-3005 to pin the W28P-2402 R3 CVE remediation set and the
+# currently published Cloud-Dog platform package versions.
 
 aiofiles==24.1.0
     # via -r requirements.txt
 aiohappyeyeballs==2.6.2
     # via aiohttp
 aiohttp==3.14.1
-    # via
-    #   langchain
-    #   langchain-community
+    # via langchain-community
 aiosignal==1.4.0
     # via aiohttp
 alembic==1.18.4
@@ -71,23 +66,25 @@ charset-normalizer==3.4.7
     # via requests
 click==8.4.1
     # via uvicorn
+cloud-dog-agent==0.2.0
+    # via -r requirements.txt
 cloud-dog-api-kit==0.13.0
     # via -r requirements.txt
-cloud-dog-cache==0.2.0
+cloud-dog-cache==0.2.1
     # via -r requirements.txt
-cloud-dog-config==0.3.2
+cloud-dog-config==0.3.3
     # via -r requirements.txt
-cloud-dog-db==0.3.0
+cloud-dog-db==0.3.2
     # via -r requirements.txt
-cloud-dog-idam==0.5.2
+cloud-dog-idam==0.5.3
     # via -r requirements.txt
-cloud-dog-jobs==0.4.1
+cloud-dog-jobs==0.4.2
     # via -r requirements.txt
-cloud-dog-llm==0.3.1
+cloud-dog-llm==0.4.0
     # via -r requirements.txt
-cloud-dog-logging==0.4.0
+cloud-dog-logging==0.4.1
     # via -r requirements.txt
-cloud-dog-storage==0.1.6
+cloud-dog-storage==0.1.8
     # via -r requirements.txt
 cryptography==48.0.0
     # via
@@ -96,8 +93,6 @@ cryptography==48.0.0
     #   pyjwt
 dataclasses-json==0.6.7
     # via langchain-community
-defusedxml==0.7.1
-    # via langchain-anthropic
 distro==1.9.0
     # via
     #   anthropic
@@ -108,30 +103,20 @@ fastapi==0.136.3
     # via
     #   -r requirements.txt
     #   cloud-dog-api-kit
+filetype==1.2.0
+    # via langchain-google-genai
 frozenlist==1.8.0
     # via
     #   aiohttp
     #   aiosignal
-google-ai-generativelanguage==0.6.15
-    # via google-generativeai
+google-ai-generativelanguage==0.12.0
+    # via langchain-google-genai
 google-api-core==2.31.0
-    # via
-    #   google-ai-generativelanguage
-    #   google-api-python-client
-    #   google-generativeai
-google-api-python-client==2.197.0
-    # via google-generativeai
+    # via google-ai-generativelanguage
 google-auth==2.53.0
     # via
     #   google-ai-generativelanguage
     #   google-api-core
-    #   google-api-python-client
-    #   google-auth-httplib2
-    #   google-generativeai
-google-auth-httplib2==0.4.0
-    # via google-api-python-client
-google-generativeai==0.8.6
-    # via langchain-google-genai
 googleapis-common-protos==1.75.0
     # via
     #   google-api-core
@@ -142,6 +127,7 @@ greenlet==3.5.1
     #   sqlalchemy
 grpcio==1.81.0
     # via
+    #   google-ai-generativelanguage
     #   google-api-core
     #   grpcio-status
 grpcio-status==1.71.2
@@ -152,10 +138,6 @@ h11==0.16.0
     #   uvicorn
 httpcore==1.0.9
     # via httpx
-httplib2==0.31.2
-    # via
-    #   google-api-python-client
-    #   google-auth-httplib2
 httptools==0.8.0
     # via uvicorn
 httpx==0.27.2
@@ -165,6 +147,7 @@ httpx==0.27.2
     #   cloud-dog-api-kit
     #   cloud-dog-jobs
     #   cloud-dog-llm
+    #   langgraph-sdk
     #   langsmith
     #   mcp
     #   ollama
@@ -201,19 +184,19 @@ jsonschema==4.26.0
     # via mcp
 jsonschema-specifications==2025.9.1
     # via jsonschema
-langchain==0.3.7
+langchain==0.3.30
     # via
     #   -r requirements.txt
     #   langchain-community
-langchain-anthropic==0.2.3
+langchain-anthropic==0.3.22
     # via -r requirements.txt
-langchain-aws==0.2.3
+langchain-aws==0.2.35
     # via -r requirements.txt
-langchain-community==0.3.5
+langchain-community==0.3.31
     # via
     #   -r requirements.txt
     #   langchain-experimental
-langchain-core==0.3.15
+langchain-core==0.3.86
     # via
     #   -r requirements.txt
     #   langchain
@@ -227,24 +210,35 @@ langchain-core==0.3.15
     #   langchain-text-splitters
     #   langgraph
     #   langgraph-checkpoint
-langchain-experimental==0.3.2
+    #   langgraph-prebuilt
+langchain-experimental==0.3.4
     # via -r requirements.txt
-langchain-google-genai==2.0.4
+langchain-google-genai==2.1.12
     # via -r requirements.txt
-langchain-ollama==0.2.0
+langchain-ollama==0.3.10
     # via -r requirements.txt
-langchain-openai==0.2.5
+langchain-openai==0.3.35
     # via -r requirements.txt
-langchain-text-splitters==0.3.2
-    # via langchain
+langchain-text-splitters==0.3.11
+    # via
+    #   -r requirements.txt
+    #   langchain
 langdetect==1.0.9
     # via -r requirements.txt
-langgraph==0.2.34
+langgraph==1.0.1
     # via -r requirements.txt
-langgraph-checkpoint==2.1.2
-    # via langgraph
-langsmith==0.1.147
+langgraph-checkpoint==3.0.1
     # via
+    #   -r requirements.txt
+    #   langgraph
+    #   langgraph-prebuilt
+langgraph-prebuilt==1.0.1
+    # via langgraph
+langgraph-sdk==0.2.15
+    # via langgraph
+langsmith==0.8.18
+    # via
+    #   -r requirements.txt
     #   langchain
     #   langchain-community
     #   langchain-core
@@ -256,7 +250,7 @@ markupsafe==3.0.3
     #   mako
 marshmallow==3.26.2
     # via dataclasses-json
-mcp==1.19.0
+mcp==1.28.1
     # via -r requirements.txt
 multidict==6.7.1
     # via
@@ -266,7 +260,6 @@ mypy-extensions==1.1.0
     # via typing-inspect
 numpy==1.26.4
     # via
-    #   langchain
     #   langchain-aws
     #   langchain-community
 ollama==0.6.2
@@ -274,14 +267,17 @@ ollama==0.6.2
 openai==1.109.1
     # via langchain-openai
 orjson==3.11.9
-    # via langsmith
+    # via
+    #   langgraph-sdk
+    #   langsmith
 ormsgpack==1.12.2
     # via langgraph-checkpoint
 packaging==24.2
     # via
     #   langchain-core
+    #   langsmith
     #   marshmallow
-playwright==1.57.0
+playwright==1.61.0
     # via -r requirements.txt
 propcache==0.5.2
     # via
@@ -295,7 +291,6 @@ protobuf==5.29.6
     # via
     #   google-ai-generativelanguage
     #   google-api-core
-    #   google-generativeai
     #   googleapis-common-protos
     #   grpcio-status
     #   proto-plus
@@ -321,12 +316,12 @@ pydantic==2.12.3
     #   cloud-dog-db
     #   cloud-dog-storage
     #   fastapi
-    #   google-generativeai
     #   langchain
     #   langchain-anthropic
     #   langchain-aws
     #   langchain-core
     #   langchain-google-genai
+    #   langgraph
     #   langsmith
     #   mcp
     #   ollama
@@ -342,13 +337,13 @@ pydantic-settings==2.11.0
 pyee==13.0.1
     # via playwright
 pyjwt==2.13.0
-    # via cloud-dog-idam
+    # via
+    #   cloud-dog-idam
+    #   mcp
 pymysql==1.1.1
     # via -r requirements.txt
 pyotp==2.9.0
     # via cloud-dog-idam
-pyparsing==3.3.2
-    # via httplib2
 python-dateutil==2.9.0.post0
     # via botocore
 python-dotenv==1.0.0
@@ -356,7 +351,7 @@ python-dotenv==1.0.0
     #   -r requirements.txt
     #   pydantic-settings
     #   uvicorn
-python-multipart==0.0.12
+python-multipart==0.0.32
     # via
     #   -r requirements.txt
     #   mcp
@@ -414,7 +409,7 @@ sqlalchemy==2.0.35
     #   langchain-community
 sse-starlette==3.0.3
     # via mcp
-starlette==0.46.2
+starlette==1.3.1
     # via
     #   -r requirements.txt
     #   cloud-dog-api-kit
@@ -422,15 +417,12 @@ starlette==0.46.2
     #   mcp
 tenacity==9.1.4
     # via
-    #   langchain
     #   langchain-community
     #   langchain-core
 tiktoken==0.13.0
     # via langchain-openai
 tqdm==4.68.1
-    # via
-    #   google-generativeai
-    #   openai
+    # via openai
 typing-extensions==4.15.0
     # via
     #   aiohttp
@@ -439,9 +431,9 @@ typing-extensions==4.15.0
     #   anthropic
     #   anyio
     #   fastapi
-    #   google-generativeai
     #   grpcio
     #   langchain-core
+    #   mcp
     #   openai
     #   psycopg
     #   pydantic
@@ -449,6 +441,7 @@ typing-extensions==4.15.0
     #   pyee
     #   referencing
     #   sqlalchemy
+    #   starlette
     #   typing-inspect
     #   typing-inspection
 typing-inspect==0.9.0
@@ -456,14 +449,17 @@ typing-inspect==0.9.0
 typing-inspection==0.4.2
     # via
     #   fastapi
+    #   mcp
     #   pydantic
     #   pydantic-settings
-uritemplate==4.2.0
-    # via google-api-python-client
 urllib3==2.7.0
     # via
     #   botocore
     #   requests
+uuid-utils==0.17.0
+    # via
+    #   langchain-core
+    #   langsmith
 uvicorn==0.38.0
     # via
     #   -r requirements.txt
@@ -472,9 +468,16 @@ uvloop==0.22.1
     # via uvicorn
 watchfiles==1.2.0
     # via uvicorn
-websockets==13.1
+websockets==15.0.1
     # via
     #   -r requirements.txt
+    #   langsmith
     #   uvicorn
+xxhash==3.8.1
+    # via
+    #   langgraph
+    #   langsmith
 yarl==1.24.2
     # via aiohttp
+zstandard==0.25.0
+    # via langsmith

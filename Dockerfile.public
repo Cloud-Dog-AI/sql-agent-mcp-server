@@ -4,7 +4,7 @@
 # PUBLIC variant — for external / GitHub-boundary builds (e.g. ghcr.io, Docker Hub).
 # Uses the active package index supplied by the build environment via the
 # PUBLIC_PYPI_INDEX_URL build ARG (default: public PyPI). It NEVER hardcodes an
-# internal package index, registry, or hostname, and NEVER uses --extra-index-url
+# internal package index, registry, or hostname, and NEVER uses a secondary package index
 # (PS-97 v1.1 §3.3 / §4 — single --index-url only).
 #
 # Development and CI variants can provide their own package index and CA inputs
@@ -16,7 +16,7 @@
 # cloud-dog-api-kit, cloud-dog-idam, cloud-dog-db, cloud-dog-cache,
 # cloud-dog-jobs, cloud-dog-llm, cloud-dog-storage) MUST be available on the
 # active public index (e.g. pypi.org under the published namespace, or built
-# from GitHub-mirrored source) before this Dockerfile can build end-to-end.
+# from an approved mirrored source) before this Dockerfile can build end-to-end.
 # That publish step is tracked separately in the publication build loop.
 
 # ── Builder ──────────────────────────────────────────────────────
@@ -41,7 +41,7 @@ RUN set -eux; \
 # sufficient for public or boundary-provided package indexes.
 
 # Install all Python dependencies (platform packages + service deps) from the
-# single active public index. No --extra-index-url (PS-97 §3.3 / §4).
+# single active public index. No secondary package index (PS-97 §3.3 / §4).
 COPY requirements.txt .
 RUN --mount=type=secret,id=pip_conf,target=/etc/pip.conf \
     pip install --no-cache-dir \
@@ -85,14 +85,21 @@ RUN find /app/src /app/scripts /app/prompts /app/ui/dist \
     find /app/src /app/scripts /app/prompts /app/ui/dist \
       -type f -exec chmod 644 {} +
 
-# Configuration, start scripts, and operational shell scripts
-COPY env-example env-docker-defaults *.py *.sh *.yaml README.md LICENSE ./
+# Configuration, start scripts, and operational shell scripts.
+# NOTE: enumerate runtime scripts explicitly instead of *.sh / *.py globs so that
+# build-only/local-only scripts (docker-build.sh, local-docker-server.sh, conftest.py)
+# never enter the public image.
+COPY env-example env-docker-defaults \
+     start_a2a_server.py start_api_server.py start_mcp_server.py start_web_server.py \
+     docker-entrypoint.sh healthcheck.sh server_control.sh \
+     config.yaml defaults.yaml README.md LICENSE ./
 
 # Runtime directories owned by the non-root service user.
 RUN mkdir -p /app/logs /app/database /app/cache /app/query_responses /app/prompts /app/certificates /app/private && \
     chown -R 1000:1000 /app/logs /app/database /app/cache /app/query_responses /app/certificates /app/private
 
-RUN if [ -f "docker-entrypoint.sh" ]; then chmod +x docker-entrypoint.sh; fi && \
+RUN set -e; \
+    if [ -f "docker-entrypoint.sh" ]; then chmod +x docker-entrypoint.sh; fi && \
     if [ -f "healthcheck.sh" ]; then chmod +x healthcheck.sh; fi && \
     if [ -f "server_control.sh" ]; then chmod +x server_control.sh; fi
 

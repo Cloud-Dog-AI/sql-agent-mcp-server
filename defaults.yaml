@@ -90,9 +90,9 @@ web_server:
   username: ""
   password: ""  # MUST be provided through runtime environment in non-test environments
   read_write_username: "read-write"
-  read_write_password: "<password>"
+  read_write_password: ""
   read_only_username: "read-only"
-  read_only_password: "<password>"
+  read_only_password: ""
   api_base_url: "http://localhost:8083"
   spa_dist_dir: "/app/ui/dist"
   # Web UI -> A2A proxy (browser uses /ws/a2a; web server injects auth)
@@ -216,11 +216,11 @@ llm:
 
 # Database Connection Configuration
 db:
-  uri: ""  # REQUIRED - must be set (e.g., mysql://<user>:<redacted>@host/db) - main data database
+  uri: ""  # REQUIRED - must be set (e.g., mysql://user:pass@host/db) - main data database
   
   # Internal server database (jobs, query history, etc.)
   # Priority: server_db_uri (if set) → server_db (converted to sqlite3:// URI)
-  server_db_uri: ""  # Optional - Full URI for server database (e.g., sqlite3://./database/server.db, mysql://<user>:<redacted>@host/serverdb)
+  server_db_uri: ""  # Optional - Full URI for server database (e.g., sqlite3://./database/server.db, mysql://user:pass@host/serverdb)
   server_db: "./database/server.db"  # Fallback - Path for SQLite database (used if server_db_uri not set)
   
   purge_max_age: "30d"

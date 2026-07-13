@@ -16,7 +16,7 @@ Build the public image (see [EXTERNAL-BUILD.md](EXTERNAL-BUILD.md) for full guid
 ./docker-build.sh latest --variant public
 ```
 
-Run the local smoke by executing the shell block in [PUBLICATION-SMOKE.md](PUBLICATION-SMOKE.md) with `TAG=latest-public-test`.
+Run the local smoke by executing the shell block in [PUBLICATION-SMOKE.md](PUBLICATION-SMOKE.md) with `TAG=latest-gitea-test`.
 
 The smoke run uses [env-example](env-example) and probes:
 

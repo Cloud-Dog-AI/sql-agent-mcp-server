@@ -464,6 +464,62 @@ class WebServer:
             raise RuntimeError(f"SPA index not found after retry: {searched}; last_error={last_error}")
         raise RuntimeError(f"SPA index not found after retry: {searched}")
 
+    @staticmethod
+    def _git_head_commit() -> str:
+        """Best-effort git HEAD for dev/source runs (empty string if unavailable).
+
+        Mirrors the deployed chart-mcp / file-mcp reference so a local/source run
+        still populates the WebUI About page when no container build-identity ENV
+        is present. W28E-1863 fix-wave-d (WSC-014).
+        """
+        try:
+            import subprocess
+            from pathlib import Path
+
+            repo_root = Path(__file__).resolve().parents[3]
+            out = subprocess.run(
+                ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+            if out.returncode == 0:
+                return out.stdout.strip()
+        except Exception:  # noqa: BLE001 - build identity must never crash a request
+            return ""
+        return ""
+
+    def _build_identity(self) -> Dict[str, str]:
+        """Return build/deploy identity for WSC-014 / PS-30 UI-R7.3.
+
+        Source of truth is the container build: ``docker-build.sh`` stamps the
+        image OCI ``org.opencontainers.image.revision`` label AND injects the
+        matching runtime ENV, which ``cloud_dog_config`` surfaces as
+        ``build.source_commit`` / ``build.source_branch`` / ``build.build_date`` /
+        ``build.container_digest`` (env keys ``CLOUD_DOG__BUILD__SOURCE_COMMIT`` …
+        routed through cloud_dog_config, NOT direct os.environ — RULES §1.4.1).
+        For a dev/source run (no container ENV) ``source_commit`` falls back to
+        the working-tree git HEAD so the About page is still populated locally.
+        Modelled on the deployed chart-mcp reference. W28E-1863 fix-wave-d.
+        """
+        commit = str(self.config.get("build.source_commit", "") or "").strip()
+        if not commit or commit == "unknown":
+            commit = self._git_head_commit()
+        branch = str(self.config.get("build.source_branch", "") or "").strip()
+        if branch == "unknown":
+            branch = ""
+        build_date = str(self.config.get("build.build_date", "") or "").strip()
+        digest = str(self.config.get("build.container_digest", "") or "").strip()
+        env_name = str(self.config.get("log.environment", "") or "").strip()
+        return {
+            "source_commit": commit,
+            "source_branch": branch,
+            "build_date": build_date,
+            "container_digest": digest,
+            "environment": env_name,
+        }
+
     def _build_runtime_config(self, request: Request) -> Dict[str, Any]:
         base_url = str(request.base_url).rstrip("/")
         browser_proxy_base = f"{base_url}/web"
@@ -898,11 +954,20 @@ class WebServer:
         data: Optional[Dict] = None,
         *,
         username: Optional[str] = None,
+        override_key: Optional[str] = None,
     ):
-        """Proxy request to MCP server via WebApiProxy (cloud_dog_api_kit)."""
+        """Proxy request to MCP server via WebApiProxy (cloud_dog_api_kit).
+
+        PS-72 v2 §7: the console lets an operator supply an API-key override so the
+        request is evaluated under a *different* identity's RBAC (e.g. a viewer key to
+        prove denial). When provided, forward it as the MCP client key so the MCP tier
+        applies that key's permissions; otherwise fall back to the server proxy key.
+        """
         extra: Dict[str, str] = {"X-Request-Source": "webui"}
-        if self.mcp_require_client_api_key:
-            extra[self.mcp_client_api_key_header] = self.mcp_proxy_api_key
+        override_key = (override_key or "").strip()
+        client_key = override_key or self.mcp_proxy_api_key
+        if self.mcp_require_client_api_key or override_key:
+            extra[self.mcp_client_api_key_header or "X-API-Key"] = client_key
         if username:
             extra["X-Request-User"] = str(username)
         request_id = get_request_id()
@@ -979,6 +1044,22 @@ class WebServer:
                 return endpoint
             separator = "&" if "?" in endpoint else "?"
             return f"{endpoint}{separator}{query}"
+
+        def _console_override_key(request: Request) -> Optional[str]:
+            """PS-72 v2 §7 console API-key override.
+
+            The browser MCP/A2A console attaches ``X-API-Key`` only when the operator
+            types an override into the console's API-key field; a plain cookie-authed
+            request carries no such header. Extract it so the proxy can evaluate the
+            call under that key's RBAC instead of the server proxy key.
+            """
+            for header_name in ("X-API-Key", self.mcp_client_api_key_header or "", self.a2a_client_api_key_header or ""):
+                if not header_name:
+                    continue
+                value = request.headers.get(header_name)
+                if value and value.strip():
+                    return value.strip()
+            return None
 
         def _canonical_redirect(request: Request, target: str) -> RedirectResponse:
             return RedirectResponse(url=_with_query(target, request), status_code=308)
@@ -1300,6 +1381,14 @@ class WebServer:
             )
             return self._serve_spa_shell()
 
+        @self.app.get("/search", response_class=HTMLResponse)
+        async def search_route(request: Request):
+            return await _serve_authenticated_spa_route(request, "/search")
+
+        @self.app.get("/query", response_class=HTMLResponse)
+        async def query_alias_route(request: Request):
+            return _canonical_redirect(request, "/search")
+
         @self.app.get("/jobs", response_class=HTMLResponse)
         async def jobs_route(request: Request):
             return _canonical_redirect(request, "/system/jobs")
@@ -1526,11 +1615,29 @@ class WebServer:
 
         @self.app.get("/web/api/version")
         async def browser_api_version():
-            """Browser-prefixed version alias — no auth required for status bar."""
+            """Browser-prefixed version alias — no auth required for status bar.
+
+            W28E-1863 fix-wave-d (WSC-014 / PS-30 UI-R7.3): also surface the
+            container build's source commit + build date + deployment identity
+            (config-routed via ``_build_identity``, git-HEAD dev fallback) so the
+            shared @cloud-dog/shell AboutPage can render build provenance. The FE
+            fetches the logical ``/api/v1/version`` contract, which the web-tier
+            path-rewrite middleware maps to this unauthenticated ``/web/api/version``
+            route (see ``_rewrite_logical_web_api_version_paths``).
+            """
+            _build = self._build_identity()
             return {
                 "application": "sql-agent-mcp-server",
                 "version": __version__,
+                "appVersion": __version__,
                 "session_timeout_seconds": int(self.session_timeout),
+                "source_commit": _build["source_commit"],
+                "source_branch": _build["source_branch"],
+                "build_date": _build["build_date"],
+                "container_digest": _build["container_digest"],
+                "environment": _build["environment"],
+                # legacy field name any VersionInfo consumer may already read
+                "commit": _build["source_commit"],
             }
 
         @self.app.api_route("/web/mcp/{path:path}", methods=["GET", "POST"])
@@ -1538,13 +1645,19 @@ class WebServer:
             """Direct /web/mcp proxy for MCP Console POST calls."""
             endpoint = _with_query(f"/{path}" if path else "/", request)
             payload = await _request_payload(request)
-            return await self._proxy_mcp_request(endpoint, method=request.method, data=payload, username=username)
+            return await self._proxy_mcp_request(
+                endpoint, method=request.method, data=payload, username=username,
+                override_key=_console_override_key(request),
+            )
 
         @self.app.post("/web/mcp")
         async def browser_mcp_root_post(request: Request, username: str = Depends(_require_auth)):
             """Root MCP POST proxy for tools/list and tools/call."""
             payload = await _request_payload(request)
-            return await self._proxy_mcp_request("/mcp", method="POST", data=payload, username=username)
+            return await self._proxy_mcp_request(
+                "/mcp", method="POST", data=payload, username=username,
+                override_key=_console_override_key(request),
+            )
 
         @self.app.get("/web/api/mcp/health")
         async def browser_mcp_health():
@@ -1559,7 +1672,10 @@ class WebServer:
             """Browser-prefixed MCP proxy that stays on the Web tier."""
             endpoint = _with_query(f"/{path}", request)
             payload = await _request_payload(request)
-            return await self._proxy_mcp_request(endpoint, method=request.method, data=payload, username=username)
+            return await self._proxy_mcp_request(
+                endpoint, method=request.method, data=payload, username=username,
+                override_key=_console_override_key(request),
+            )
 
         @self.app.get("/web/api/a2a/ws/.well-known/agent.json")
         @self.app.get("/web/api/a2a/.well-known/agent.json")

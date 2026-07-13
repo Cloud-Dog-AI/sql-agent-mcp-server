@@ -17,7 +17,7 @@
 # Uses BuildKit secret mount for private PyPI auth — credentials never enter image layers.
 #
 # Variant selector (PS-97 v1.1 §1.1.3):
-#   --variant public  (default) builds Dockerfile.public for external/GitHub-boundary
+#   --variant public  (default) builds Dockerfile.public for external boundary
 #                      publication. Package index defaults to public PyPI via the
 #                      PUBLIC_PYPI_INDEX_URL build ARG; no internal index/host leaks.
 #   --variant dev      builds Dockerfile.dev (internal/CI checkout) when present;
@@ -26,7 +26,7 @@
 # Usage:
 #   docker-build.sh [VERSION] [--variant dev|public]
 #
-# PUBLICATION_TAG_SUFFIX (e.g. public-test, github-test) still appends an isolation
+# PUBLICATION_TAG_SUFFIX (e.g. boundary-test) still appends an isolation
 # suffix so publication-test images never collide with dev/release tags.
 set -euo pipefail
 
@@ -83,8 +83,8 @@ PIP_CONF=".pip.conf.build"
 CA_BUNDLE_FILE=".ca-bundle.build"
 
 # ── Publication tag isolation (W28A-831) ──────────────────────────
-# PUBLICATION_TAG_SUFFIX appends an isolation suffix (e.g. public-test,
-# github-test) so publication test images never collide with dev/
+# PUBLICATION_TAG_SUFFIX appends an isolation suffix (e.g. boundary-test)
+# so publication test images never collide with dev/
 # release tags. Empty (the default) leaves behaviour unchanged.
 PUBLICATION_TAG_SUFFIX="${PUBLICATION_TAG_SUFFIX:-}"
 if [[ -n "${PUBLICATION_TAG_SUFFIX}" ]]; then
@@ -113,8 +113,8 @@ echo "=========================================="
 
 # ── PyPI Configuration ───────────────────────────────────────────
 # Public variant: single public index (default public PyPI), passed to the build
-# as the PUBLIC_PYPI_INDEX_URL ARG. No internal index, no --extra-index-url
-# (PS-97 v1.1 §3.3 / §4). Dev variant: legacy internal public Git PyPI default.
+# as the PUBLIC_PYPI_INDEX_URL ARG. No internal index and no secondary index
+# (PS-97 v1.1 §3.3 / §4). Dev variant: configured internal single index.
 if [[ "${VARIANT}" == "public" ]]; then
   PUBLIC_PYPI_INDEX_URL="${PUBLIC_PYPI_INDEX_URL:-https://pypi.org/simple/}"
   PYPI_URL="${PYPI_URL:-${PUBLIC_PYPI_INDEX_URL}}"
@@ -131,7 +131,7 @@ PYPI_PASSWORD="${PYPI_PASSWORD:-}"
 PYPI_TRUSTED_HOST="$(python3 -c "from urllib.parse import urlsplit; print(urlsplit('${PYPI_URL}').hostname or 'pypi.example.com')")"
 
 # Generate pip.conf for index credentials (consumed by Dockerfile via secret mount).
-# Public variant uses a single index-url; dev variant keeps the legacy extra-index form.
+# Both variants use a single index-url; no extra-index fallback is allowed.
 if [[ "${VARIANT}" == "public" ]]; then
   if [[ -n "${PYPI_USERNAME}" ]] && [[ -n "${PYPI_PASSWORD}" ]]; then
     cat > "${PIP_CONF}" << EOF
@@ -149,20 +149,20 @@ EOF
 elif [[ -n "${PYPI_USERNAME}" ]] && [[ -n "${PYPI_PASSWORD}" ]]; then
   cat > "${PIP_CONF}" << EOF
 [global]
-extra-index-url = https://${PYPI_USERNAME}:${PYPI_PASSWORD}@${PYPI_URL#https://}
+index-url = https://${PYPI_USERNAME}:${PYPI_PASSWORD}@${PYPI_URL#https://}
 trusted-host = ${PYPI_TRUSTED_HOST}
                files.pythonhosted.org
 EOF
-  echo "pip.conf generated with authenticated PyPI access (dev variant)."
+  echo "pip.conf generated with authenticated single-index access (dev variant)."
 else
   echo "NOTE: No PYPI credentials set — using anonymous access."
   cat > "${PIP_CONF}" << EOF
 [global]
-extra-index-url = ${PYPI_URL}
+index-url = ${PYPI_URL}
 trusted-host = ${PYPI_TRUSTED_HOST}
                files.pythonhosted.org
 EOF
-  echo "pip.conf generated with anonymous PyPI access (dev variant)."
+  echo "pip.conf generated with anonymous single-index access (dev variant)."
 fi
 chmod 600 "${PIP_CONF}"
 
@@ -210,7 +210,18 @@ else
   PUBLIC_INDEX_BUILD_ARG=(--build-arg PYPI_URL="${PYPI_URL}" --build-arg PYPI_TRUSTED_HOST="${PYPI_TRUSTED_HOST}")
 fi
 
+# ── W28C-1719 publish-before-pin guard + build-provenance revision label (fail-closed) ──
+_PBP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+"${_PBP_DIR}/scripts/publish-before-pin-guard.sh" "${_PBP_DIR}" || exit $?
+_PBP_REV="$(git -C "${_PBP_DIR}" rev-parse HEAD 2>/dev/null || echo unknown)"
+# W28E-1863 fix-wave-d (WSC-014): propagate build identity to the image so the
+# Dockerfile can stamp OCI labels + runtime ENV for _build_identity() / /version.
+SOURCE_COMMIT="${_PBP_REV}"
+SOURCE_BRANCH="$(git -C "${_PBP_DIR}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
 DOCKER_BUILDKIT=1 docker buildx build \
+  --label "org.opencontainers.image.revision=${_PBP_REV}" \
   --progress=plain \
   --network=host \
   --load \
@@ -224,6 +235,9 @@ DOCKER_BUILDKIT=1 docker buildx build \
   --build-arg http_proxy="${http_proxy:-}" \
   --build-arg https_proxy="${https_proxy:-}" \
   --build-arg no_proxy="${no_proxy:-}" \
+  --build-arg SOURCE_COMMIT="${SOURCE_COMMIT}" \
+  --build-arg SOURCE_BRANCH="${SOURCE_BRANCH}" \
+  --build-arg BUILD_DATE="${BUILD_DATE}" \
   -t "${FOLDER}/${CONTAINER}:${EFFECTIVE_TAG}" \
   . 2>&1 | tee docker-build.log
 

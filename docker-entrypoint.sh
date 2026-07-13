@@ -102,8 +102,8 @@ fi
 
 apply_docker_runtime_fallbacks() {
     if [ "${CLOUD_DOG__API_SERVER__ENABLED:-true}" = "true" ] && [ -z "$CLOUD_DOG__API_SERVER__API_KEY" ]; then
-        export CLOUD_DOG__API_SERVER__API_KEY="12345678"
-        echo "✓ Applied runtime API key fallback for container startup"
+        echo "ERROR: CLOUD_DOG__API_SERVER__API_KEY is required when the API server is enabled" >&2
+        exit 2
     fi
 
     if [ "${CLOUD_DOG__WEB_SERVER__ENABLED:-false}" = "true" ]; then
@@ -112,8 +112,8 @@ apply_docker_runtime_fallbacks() {
             echo "✓ Applied runtime web username fallback for container startup"
         fi
         if [ -z "$CLOUD_DOG__WEB_SERVER__PASSWORD" ]; then
-            export CLOUD_DOG__WEB_SERVER__PASSWORD="OrangeRiverTable"
-            echo "✓ Applied runtime web password fallback for container startup"
+            echo "ERROR: CLOUD_DOG__WEB_SERVER__PASSWORD is required when the Web server is enabled" >&2
+            exit 2
         fi
     fi
 
@@ -174,7 +174,7 @@ wait_for_db() {
                 ;;
         esac
         # Extract host and port from URI
-        # Format: mysql://<user>:<redacted>@host:port/db or postgresql://...
+        # Format: mysql://user:pass@host:port/db or postgresql://...
         DB_HOST=$(echo "$CLOUD_DOG__DB__URI" | sed -E 's|.*@([^:/]+).*|\1|')
         DB_PORT=$(echo "$CLOUD_DOG__DB__URI" | sed -E 's|.*:([0-9]+)/.*|\1|')
         

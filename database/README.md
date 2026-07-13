@@ -75,7 +75,7 @@ python3 database/scripts/migrate_metadata_table.py
 **Usage:**
 ```bash
 python3 database/scripts/mysql_to_sqlite.py \
-  --source mysql://<user>:<redacted>@host/db \
+  --source mysql://user:pass@host/db \
   --target sqlite3:///path/to/output.db
 ```
 
@@ -98,8 +98,8 @@ python3 database/scripts/mysql_to_sqlite.py \
 **Usage:**
 ```bash
 python3 database/scripts/mysql_to_postgres.py \
-  --source mysql://<user>:<redacted>@host/db \
-  --target postgresql://<user>:<redacted>@host/db
+  --source mysql://user:pass@host/db \
+  --target postgresql://user:pass@host/db
 ```
 
 **Features:**
@@ -187,18 +187,18 @@ bash database/scripts/enhance_sqlite_indexes.sh database.db
 
 | Database | URI Format | Notes |
 |----------|-----------|-------|
-| **MySQL** | `mysql://<user>:<redacted>@host:3306/db` | Primary production database |
-| **PostgreSQL** | `postgresql://<user>:<redacted>@host:5432/db` | Full support, production-ready |
+| **MySQL** | `mysql://user:pass@host:3306/db` | Primary production database |
+| **PostgreSQL** | `postgresql://user:pass@host:5432/db` | Full support, production-ready |
 | **SQLite** | `sqlite3:///path/to/db.db` | Development, testing, job storage |
 
 ### Environment Variables
 
 ```bash
 # Primary database (data source)
-CLOUD_DOG__DB__URI=mysql://<user>:<redacted>@host:3306/database
+CLOUD_DOG__DB__URI=mysql://user:password@host:3306/database
 
 # Optional: Separate metadata table
-CLOUD_DOG__DB__METADATA_TABLE=mysql://<user>:<redacted>@host:3306/database.metadata
+CLOUD_DOG__DB__METADATA_TABLE=mysql://user:password@host:3306/database.metadata
 
 # Server job database (defaults to SQLite)
 CLOUD_DOG__DB__SERVER_DB_URI=sqlite3:///app/database/server.db

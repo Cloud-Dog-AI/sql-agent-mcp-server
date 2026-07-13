@@ -307,7 +307,10 @@ def get_tool_adapter(
 
 import asyncio  # noqa: E402
 
-_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+# Match both <think>...</think> and <thinking>...</thinking> reasoning blocks
+# (qwen-family reasoning models emit <thinking>; W28M-1624). Tolerant of an
+# unterminated trailing block so a truncated reasoning preamble is still removed.
+_THINK_RE = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|$)", re.DOTALL | re.IGNORECASE)
 
 # Structured-output contract injected into the prompt. The cloud_dog_agent loops
 # read these keys: ReAct -> reasoning/tool_call/final_answer; CodeAct ->

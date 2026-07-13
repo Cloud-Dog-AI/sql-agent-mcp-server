@@ -223,7 +223,7 @@ function showEditProfileModal(profileId) {
             <div><label>Query Timeout</label><input id="ac_profile_timeout" type="number" style="width:100%; padding:8px;" value="${escapeHtml(String(existing?.query_timeout || 300))}" /></div>
             <div><label>Max Rows</label><input id="ac_profile_rows" type="number" style="width:100%; padding:8px;" value="${escapeHtml(String(existing?.max_result_rows || 1000))}" /></div>
             <div style="grid-column: 1 / -1;"><label>Description</label><input id="ac_profile_desc" type="text" style="width:100%; padding:8px;" value="${escapeHtml(existing?.description || '')}" /></div>
-            <div style="grid-column: 1 / -1;"><label>Connection URI</label><input id="ac_profile_uri" type="text" style="width:100%; padding:8px;" placeholder="${escapeHtml(existing?.connection_uri_masked || 'postgresql://<user>:<redacted>@host/db')}" /></div>
+            <div style="grid-column: 1 / -1;"><label>Connection URI</label><input id="ac_profile_uri" type="text" style="width:100%; padding:8px;" placeholder="${escapeHtml(existing?.connection_uri_masked || 'postgresql://user:pass@host/db')}" /></div>
             <div style="grid-column: 1 / -1;"><label>Allowed Schemas</label><input id="ac_profile_schemas" type="text" style="width:100%; padding:8px;" value="${escapeHtml((existing?.allowed_schemas || []).join(','))}" /></div>
             <div style="grid-column: 1 / -1;"><label>Allowed Tables</label><input id="ac_profile_tables" type="text" style="width:100%; padding:8px;" value="${escapeHtml((existing?.allowed_tables || []).join(','))}" /></div>
             <div style="grid-column: 1 / -1; display:flex; align-items:center; gap:8px;">

@@ -51,7 +51,7 @@ SUPPORTED_LANGUAGES = ("python", "node")
 # env overlay). The env-var form is CLOUD_DOG__<SECTION>__<KEY> uppercased,
 # e.g. CLOUD_DOG__AGENT__CODE_EXECUTE__CODE_RUNNER_BASE_URL.
 CONFIG_BASE_URL = "agent.code_execute.code_runner_base_url"
-CONFIG_API_KEY = "<api-key>"
+CONFIG_CODE_RUNNER_AUTH_SETTING = "agent.code_execute.code_runner_api_key"
 CONFIG_SKILL_ID = "agent.code_execute.skill_id"
 CONFIG_TIMEOUT = "agent.code_execute.timeout_seconds"
 
@@ -207,7 +207,7 @@ def build_from_config(config: Any, logger: Optional[Any] = None) -> Optional[Cod
     capability is cleanly disabled rather than erroring (parity with
     ``agent_strategy_runner._build_code_runner``)."""
     base_url = config.get(CONFIG_BASE_URL, None)
-    api_key = config.get(CONFIG_API_KEY, None)
+    api_key = config.get(CONFIG_CODE_RUNNER_AUTH_SETTING, None)
     if not base_url or not api_key:
         return None
     return CodeExecuteA2AClient(

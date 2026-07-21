@@ -20,7 +20,8 @@
 # That publish step is tracked separately in the publication build loop.
 
 # ── Builder ──────────────────────────────────────────────────────
-FROM python:3.12-slim AS builder
+# W28R-3021: Python 3.13 (public base) clears the fixable CPython High/Critical CVEs.
+FROM python:3.13-slim AS builder
 
 ARG HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy
 ENV HTTP_PROXY=${HTTP_PROXY} HTTPS_PROXY=${HTTPS_PROXY} NO_PROXY=${NO_PROXY} \
@@ -51,7 +52,7 @@ RUN --mount=type=secret,id=pip_conf,target=/etc/pip.conf \
     python -c "from cloud_dog_api_kit.web.proxy import WebApiProxy; print('cloud-dog-api-kit WebApiProxy OK')"
 
 # ── Final ────────────────────────────────────────────────────────
-FROM python:3.12-slim
+FROM python:3.13-slim
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL org.opencontainers.image.vendor="Cloud-Dog, Viewdeck Engineering Limited"
 LABEL org.opencontainers.image.source="https://github.com/cloud-dog-ai/sql-agent-mcp-server"
@@ -70,7 +71,7 @@ RUN set -eux; \
 
 WORKDIR /app
 
-COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
+COPY --from=builder /usr/local/lib/python3.13/site-packages /usr/local/lib/python3.13/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Application code

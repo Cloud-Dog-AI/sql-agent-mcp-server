@@ -306,11 +306,15 @@ def get_tool_adapter(
 # ============================================================================
 
 import asyncio  # noqa: E402
+from cloud_dog_llm.structured.extractor import extract_json as _platform_extract_json  # noqa: E402
 
 # Match both <think>...</think> and <thinking>...</thinking> reasoning blocks
 # (qwen-family reasoning models emit <thinking>; W28M-1624). Tolerant of an
 # unterminated trailing block so a truncated reasoning preamble is still removed.
-_THINK_RE = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|$)", re.DOTALL | re.IGNORECASE)
+_THINK_RE = re.compile(
+    r"<(?:think(?:ing)?|reasoning)>.*?(?:</(?:think(?:ing)?|reasoning)>|$)",
+    re.DOTALL | re.IGNORECASE,
+)
 
 # Structured-output contract injected into the prompt. The cloud_dog_agent loops
 # read these keys: ReAct -> reasoning/tool_call/final_answer; CodeAct ->
@@ -334,47 +338,8 @@ def _strip_think(text: str) -> str:
 
 
 def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
-    """Best-effort extraction of the first balanced JSON object from LLM text.
-
-    Tolerates ```json fences and leading/trailing prose. Returns None if no
-    parseable object is found."""
-    if not text:
-        return None
-    cleaned = text.strip()
-    # Strip markdown code fences if present.
-    fence = re.search(r"```(?:json)?\s*(.*?)```", cleaned, re.DOTALL | re.IGNORECASE)
-    if fence:
-        cleaned = fence.group(1).strip()
-    start = cleaned.find("{")
-    if start == -1:
-        return None
-    depth = 0
-    in_str = False
-    esc = False
-    for i in range(start, len(cleaned)):
-        ch = cleaned[i]
-        if in_str:
-            if esc:
-                esc = False
-            elif ch == "\\":
-                esc = True
-            elif ch == '"':
-                in_str = False
-            continue
-        if ch == '"':
-            in_str = True
-        elif ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                candidate = cleaned[start : i + 1]
-                try:
-                    obj = json.loads(candidate)
-                    return obj if isinstance(obj, dict) else None
-                except (ValueError, TypeError):
-                    return None
-    return None
+    """Delegate structured extraction to the shared platform contract."""
+    return _platform_extract_json(str(text or ""))
 
 
 def _render_messages(messages: List[Dict[str, Any]]) -> str:
@@ -436,9 +401,8 @@ class AgentStrategyLLMCaller:
         text = _strip_think(raw)
         parsed = _extract_json_object(text)
         if parsed is None:
-            # No structured object — treat the plain text as a final answer so
-            # the loop terminates gracefully rather than erroring.
-            return {"final_answer": text, "reasoning": text}
+            # Preserve the final answer without copying it into a reasoning field.
+            return {"final_answer": text}
         return parsed
 
 

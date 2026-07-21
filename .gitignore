@@ -45,7 +45,12 @@ api.log
 # Cache
 cache/
 *.cache
+cache_*/
 __pycache__/
+
+# Backups and context-cache snapshots (may contain real DSNs — never commit)
+backups/
+cache_w28a463/
 
 # Test
 .pytest_cache/

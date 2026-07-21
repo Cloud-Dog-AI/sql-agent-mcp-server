@@ -5,6 +5,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from src.agent.cloud_dog_jobs_compat import sanitize_job_result
+
 
 JOB_MANAGER_UNAVAILABLE_DETAIL = "Job manager not available yet; try again shortly."
 JOB_STORE_UNAVAILABLE_DETAIL = "Job storage not available yet; try again shortly."
@@ -37,16 +39,16 @@ def enrich_persisted_job(db_job: dict[str, Any]) -> dict[str, Any]:
     enriched = dict(db_job)
     result_json = enriched.get("result_json")
     if not result_json:
-        return enriched
+        return sanitize_job_result(enriched)
 
     try:
         result_data = json.loads(result_json)
     except (json.JSONDecodeError, TypeError):
-        return enriched
+        return sanitize_job_result(enriched)
 
     if "recommendations" in result_data:
         enriched["recommendations"] = result_data["recommendations"]
-    return enriched
+    return sanitize_job_result(enriched)
 
 
 def get_job_snapshot(job_id: str, job_manager: Any, job_db: Any) -> dict[str, Any]:
@@ -54,8 +56,8 @@ def get_job_snapshot(job_id: str, job_manager: Any, job_db: Any) -> dict[str, An
         job = job_manager.get_job(job_id)
         if job:
             if hasattr(job, "to_dict"):
-                return job.to_dict()
-            return dict(job)
+                return sanitize_job_result(job.to_dict())
+            return sanitize_job_result(dict(job))
 
     db_job = require_job_db(job_db).get_job(job_id)
     if db_job:

@@ -20,15 +20,13 @@ using LLM calls.
 """
 
 import json
-# Log level constants (PS-40 compliant — no direct stdlib logging import).
-_LOG_INFO = 20
-_LOG_WARNING = 30
 import posixpath
 import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from cloud_dog_logging import AppLogger, get_logger
+from cloud_dog_llm.structured.extractor import extract_json
 from src.cache.sql_agent_cache import (
     build_context_hash,
     build_model_config_hash,
@@ -40,6 +38,10 @@ from src.config import get_config
 from src.database.constants import CORE_BANNED_TERMS
 from src.llm.llm_service import LLMService
 from src.utils.platform_storage import copy_path, ensure_dir, exists, resolve_path, store_text
+
+# Log level constants (PS-40 compliant — no direct stdlib logging import).
+_LOG_INFO = 20
+_LOG_WARNING = 30
 
 
 class ContextEnhancer:
@@ -1190,59 +1192,9 @@ Return ONLY the markdown, no JSON, no other text."""
     def _parse_table_enhancement_response(self, response: str) -> Dict[str, Any]:
         """Parse LLM response for table enhancement"""
         try:
-            # Try to extract JSON from response
-            if '{' not in response:
-                raise ValueError("No JSON found in response")
-            
-            # Try to find the outermost complete JSON object
-            start = response.find('{')
-            
-            # Find matching closing brace by counting braces
-            brace_count = 0
-            end = start
-            in_string = False
-            escape_next = False
-            
-            for i in range(start, len(response)):
-                char = response[i]
-                
-                # Handle escape sequences in strings
-                if escape_next:
-                    escape_next = False
-                    continue
-                    
-                if char == '\\':
-                    escape_next = True
-                    continue
-                
-                # Track string boundaries
-                if char == '"' and not escape_next:
-                    in_string = not in_string
-                    continue
-                
-                # Only count braces outside of strings
-                if not in_string:
-                    if char == '{':
-                        brace_count += 1
-                    elif char == '}':
-                        brace_count -= 1
-                        if brace_count == 0:
-                            end = i + 1
-                            break
-            
-            if end <= start:
-                raise ValueError("Could not find complete JSON object")
-            
-            json_str = response[start:end]
-            
-            # Try to parse, with better error reporting
-            try:
-                parsed = json.loads(json_str)
-            except json.JSONDecodeError as je:
-                # Log the problematic JSON for debugging
-                self.logger.debug(f"JSON decode error at position {je.pos}")
-                self.logger.debug(f"Problematic JSON excerpt: {json_str[max(0, je.pos-100):je.pos+100]}")
-                raise
+            parsed = extract_json(response)
+            if not isinstance(parsed, dict):
+                raise ValueError("No complete JSON object found in response")
             
             # Filter generic keywords from LLM response (post-processing)
             keywords = parsed.get('keywords', [])
@@ -1280,25 +1232,18 @@ Return ONLY the markdown, no JSON, no other text."""
     def _parse_general_enhancement_response(self, response: str) -> Dict[str, Any]:
         """Parse LLM response for general enhancement"""
         try:
-            # Try to extract JSON from response
-            if '{' in response:
-                start = response.find('{')
-                end = response.rfind('}') + 1
-                json_str = response[start:end]
-                parsed = json.loads(json_str)
-                
-                # Validate required fields
-                result = {
-                    'description': parsed.get('description', ''),
-                    'scope': parsed.get('scope', ''),
-                    'scale': parsed.get('scale', ''),
-                    'keywords': parsed.get('keywords', []),
-                    'additional': parsed.get('additional', ''),
-                    'use_cases': parsed.get('use_cases', [])
-                }
-                return result
-            else:
-                raise ValueError("No JSON found in response")
+            parsed = extract_json(response)
+            if not isinstance(parsed, dict):
+                raise ValueError("No complete JSON object found in response")
+            result = {
+                'description': parsed.get('description', ''),
+                'scope': parsed.get('scope', ''),
+                'scale': parsed.get('scale', ''),
+                'keywords': parsed.get('keywords', []),
+                'additional': parsed.get('additional', ''),
+                'use_cases': parsed.get('use_cases', [])
+            }
+            return result
                 
         except Exception as e:
             self.logger.error(f"Failed to parse general enhancement response: {e}")

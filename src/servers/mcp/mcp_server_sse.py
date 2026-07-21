@@ -1040,7 +1040,22 @@ class MCPServerSSE:
         key: Optional[str] = None
         if use_cache:
             try:
-                key = cache_key("sql_agent.query_result", params=body)
+                # W28C-1722 (SQL-AUTH-001): bind the authenticated caller identity into
+                # the MCP result-cache key so a cached result is never served to a
+                # different caller than the one that populated it. The API /query
+                # chokepoint fast path performs the full subject/profile-aware probe;
+                # this per-caller key closes the pre-existing body-only leak here.
+                import hashlib as _hashlib
+
+                _caller = ""
+                if request is not None:
+                    _caller = (
+                        request.headers.get("X-Client-API-Key")
+                        or request.headers.get("X-Request-User")
+                        or str(getattr(getattr(request.state, "user", None), "id", "") or "")
+                    )
+                _key_body = {**body, "_caller": _hashlib.sha256(str(_caller).encode("utf-8")).hexdigest()}
+                key = cache_key("sql_agent.query_result", params=_key_body)
                 hit = await manager.get(key)
                 if hit is not None:
                     return hit

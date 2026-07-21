@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from uuid import uuid4
 
 from cloud_dog_logging import AppLogger, get_logger
+from cloud_dog_llm.structured.extractor import extract_json
 from src.cache.sql_agent_cache import (
     build_context_hash,
     build_model_config_hash,
@@ -1234,70 +1235,13 @@ class ContextBuilder:
         return deduped
 
     def _extract_json_dict(self, response_text: Any) -> Dict[str, Any]:
-        """Best-effort JSON object extraction from LLM responses."""
+        """Extract the first complete object through the shared LLM contract."""
         text = str(response_text or "").strip()
         if not text:
             raise ValueError("Empty LLM response")
-
-        candidates: list[str] = [text]
-
-        # Prefer fenced JSON when present.
-        if "```" in text:
-            for part in text.split("```"):
-                candidate = part.strip()
-                if not candidate:
-                    continue
-                if candidate.lower().startswith("json"):
-                    candidate = candidate[4:].strip()
-                if candidate.startswith("{") and candidate.endswith("}"):
-                    candidates.insert(0, candidate)
-
-        # Broad extraction between first/last braces.
-        first = text.find("{")
-        last = text.rfind("}")
-        if first >= 0 and last > first:
-            candidates.append(text[first:last + 1])
-
-        # Balanced-brace extraction to recover from trailing commentary.
-        start = text.find("{")
-        if start >= 0:
-            depth = 0
-            in_string = False
-            escape_next = False
-            for idx in range(start, len(text)):
-                ch = text[idx]
-                if escape_next:
-                    escape_next = False
-                    continue
-                if ch == "\\":
-                    escape_next = True
-                    continue
-                if ch == '"':
-                    in_string = not in_string
-                    continue
-                if in_string:
-                    continue
-                if ch == "{":
-                    depth += 1
-                elif ch == "}":
-                    depth -= 1
-                    if depth == 0:
-                        candidates.append(text[start:idx + 1])
-                        break
-
-        seen: set[str] = set()
-        for candidate in candidates:
-            c = str(candidate or "").strip()
-            if not c or c in seen:
-                continue
-            seen.add(c)
-            try:
-                parsed = json.loads(c)
-                if isinstance(parsed, dict):
-                    return parsed
-            except Exception:
-                continue
-
+        parsed = extract_json(text)
+        if isinstance(parsed, dict):
+            return parsed
         raise ValueError("No JSON object found in LLM response")
 
 
@@ -2593,12 +2537,8 @@ Respond ONLY with valid JSON, no other text."""
             else:
                 content = str(response)
             
-            # Try to extract JSON from response
-            import re
-            json_match = re.search(r'\{.*\}', content, re.DOTALL)
-            if json_match:
-                interpretation = json.loads(json_match.group())
-            else:
+            interpretation = extract_json(content)
+            if not isinstance(interpretation, dict):
                 interpretation = {
                     'data_interpretation': content[:200],
                     'field_purpose': 'Unable to parse LLM response',
@@ -2971,11 +2911,8 @@ If no information found about this specific field, return has_gaps="none" with l
             response = self.llm_client.invoke(prompt)
             content = response.content if hasattr(response, 'content') else str(response)
             
-            # Parse JSON response
-            import re
-            json_match = re.search(r'\{.*\}', content, re.DOTALL)
-            if json_match:
-                result = json.loads(json_match.group())
+            result = extract_json(content)
+            if isinstance(result, dict):
                 has_gaps = result.get('has_gaps', '').lower()
                 confidence = result.get('confidence', 0.0)
                 
@@ -3155,17 +3092,9 @@ Only include tables that are actually mentioned in the metadata sources.
                 max_tokens=8192
             )
             
-            # Parse LLM response
-            import json
             try:
-                # Extract JSON from response
-                json_start = response.find('{')
-                json_end = response.rfind('}') + 1
-                if json_start != -1 and json_end > json_start:
-                    json_str = response[json_start:json_end]
-                    parsed_metadata = json.loads(json_str)
-                    
-                    # Validate and clean the parsed metadata
+                parsed_metadata = extract_json(response)
+                if isinstance(parsed_metadata, dict):
                     clean_metadata = {}
                     for table_name, metadata in parsed_metadata.items():
                         if isinstance(metadata, dict):
@@ -3209,7 +3138,6 @@ Only include tables that are actually mentioned in the metadata sources.
         """
         import hashlib
         import json
-        import re
 
         txt = str(metadata_text or "").strip()
         if not txt:
@@ -3285,10 +3213,8 @@ JSON schema (example shape):
         if not content:
             return {"error": "empty_response", "hash": digest}
 
-        # Extract JSON object from response defensively
         try:
-            m = re.search(r"\{[\s\S]*\}", content)
-            obj = json.loads(m.group(0) if m else content)
+            obj = extract_json(content)
             if not isinstance(obj, dict):
                 return {"error": "non_object", "hash": digest}
         except Exception as e:
@@ -3577,19 +3503,22 @@ JSON schema (example shape):
         """
         description = (metadata.get('description') or '').lower()
         
-        # Check for generic patterns that indicate bad metadata
+        # Check for generic patterns that indicate bad metadata.
+        # Match on WORD BOUNDARIES so real words are not caught as substrings:
+        # a bare 'page' must not match 'webpage', and a legitimate description that
+        # says data was 'sourced from national sources' must not match the
+        # provenance-stub phrase 'sourced from pages'. (Substring matching here
+        # false-flagged good curated descriptions and forced needless LLM rewrites.)
         generic_patterns = [
-            'sourced from pages',
-            'by chatgpt',
-            'generated by',
-            'extracted from',
-            'pages',
-            'chapter',
-            'page',
-            'sourced from'
+            r'\bsourced from pages\b',
+            r'\bby chatgpt\b',
+            r'\bgenerated by\b',
+            r'\bextracted from\b',
+            r'\bpages?\b',
+            r'\bchapter\b',
         ]
-        
-        if any(pattern in description for pattern in generic_patterns):
+
+        if any(re.search(pattern, description) for pattern in generic_patterns):
             self.logger.debug(f"[METADATA_QUALITY] {table_name}: Generic pattern detected")
             return False
         
@@ -3797,30 +3726,9 @@ Return ONLY a JSON object with this exact structure:
             
             response = enhancer._call_llm(prompt, table_name=table_name)
             
-            # Parse JSON response
-            import json
-            import re
-            # Try to find JSON object
-            json_match = re.search(r'\{[^{}]*(?:"description"|"title"|"source"|"creator")[^{}]*\}', response, re.DOTALL)
-            if json_match:
-                try:
-                    fixed = json.loads(json_match.group(0))
-                except json.JSONDecodeError:
-                    # Try broader extraction
-                    start = response.find('{')
-                    end = response.rfind('}') + 1
-                    if start >= 0 and end > start:
-                        fixed = json.loads(response[start:end])
-                    else:
-                        raise ValueError("No valid JSON found in LLM response")
-            else:
-                # Try to extract JSON from response
-                start = response.find('{')
-                end = response.rfind('}') + 1
-                if start >= 0 and end > start:
-                    fixed = json.loads(response[start:end])
-                else:
-                    raise ValueError("No JSON found in LLM response")
+            fixed = extract_json(response)
+            if not isinstance(fixed, dict):
+                raise ValueError("No complete JSON object found in LLM response")
             
             # Merge fixed metadata with existing (preserve fields not being fixed)
             fixed_metadata = dict(bad_metadata)
@@ -4309,8 +4217,6 @@ Return ONLY a JSON object with this exact structure:
         Returns:
             Table name that should keep the keyword
         """
-        import json
-
         from src.config import get_config
         
         config = get_config()
@@ -4374,10 +4280,8 @@ Return ONLY a JSON object with this exact structure:
             response = self.llm_client.invoke(messages)
             content = response.content if hasattr(response, 'content') else str(response)
             
-            # Parse JSON response
-            json_match = re.search(r'\{[^{}]*"best_table"[^{}]*\}', content, re.DOTALL)
-            if json_match:
-                result = json.loads(json_match.group(0))
+            result = extract_json(content)
+            if isinstance(result, dict) and "best_table" in result:
                 best_table = result.get('best_table', '')
                 confidence = result.get('confidence', 0.0)
                 
@@ -5844,30 +5748,8 @@ Respond ONLY with valid JSON in this exact format:
                         missing_trans = _missing_fields(enhanced_field_trans)
 
                         def _extract_json_object(raw_text):
-                            if raw_text is None:
-                                return {}
-                            text_value = str(raw_text).strip()
-                            if not text_value:
-                                return {}
-                            candidates = [text_value]
-                            # Handle fenced code blocks and free-form wrapping.
-                            if "```json" in text_value:
-                                start = text_value.find("```json")
-                                end = text_value.find("```", start + 7)
-                                if end > start:
-                                    candidates.insert(0, text_value[start + 7:end].strip())
-                            first = text_value.find("{")
-                            last = text_value.rfind("}")
-                            if first >= 0 and last > first:
-                                candidates.append(text_value[first:last + 1])
-                            for candidate in candidates:
-                                try:
-                                    parsed = json.loads(candidate)
-                                    if isinstance(parsed, dict):
-                                        return parsed
-                                except Exception:
-                                    continue
-                            return {}
+                            parsed = extract_json(str(raw_text or ""))
+                            return parsed if isinstance(parsed, dict) else {}
 
                         # In strict llm_only mode, run multi-pass LLM top-up for missing field metadata.
                         if llm_only and (missing_desc or missing_names or missing_trans):
@@ -9729,24 +9611,17 @@ EXAMPLES OF BAD KEYWORDS:
 - "rates death" (overlaps with "death_rates" table)
 - "voter turnout" (overlaps with "v_dem_registered_voter_turnout" table)
 
-Return ONLY a JSON array of {needed} keywords, no other text:
-["keyword 1", "keyword 2", "keyword 3", ...]
+Return ONLY a JSON object with exactly {needed} keywords, no other text:
+{{"keywords": ["keyword 1", "keyword 2", "keyword 3"]}}
 """
             
             # Call LLM
             response = self.llm_client.invoke(prompt)
             
-            # Parse response
-            import json
-            import re
-            
-            # Extract JSON array
-            json_match = re.search(r'\[.*?\]', response, re.DOTALL)
-            if json_match:
-                keywords = json.loads(json_match.group(0))
-            else:
-                # Fallback: try to parse entire response
-                keywords = json.loads(response)
+            parsed = extract_json(str(response))
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("keywords"), list):
+                raise ValueError("No structured keyword object in LLM response")
+            keywords = parsed["keywords"]
             
             # Validate and filter
             valid_keywords = []
@@ -10575,7 +10450,6 @@ Ensure all items are unique, relevant, semantically varied, and NOT in the forbi
         Returns: {'keywords': [...], 'trigger_words': [...]}
         """
         import json
-        import re
         import time
         
         llm_service = getattr(self, "llm_service", None)
@@ -10622,17 +10496,11 @@ Ensure all items are unique, relevant, semantically varied, and NOT in the forbi
                     raise RuntimeError(error_msg) from e
                 continue
             
-            # Parse JSON response
+            # Parse JSON response through the shared extractor.
             try:
-                import json
-                import re
-                
-                # Extract JSON from response (handle markdown code blocks)
-                json_match = re.search(r'\{[^{}]*"keywords"[^{}]*\}', response_text, re.DOTALL)
-                if json_match:
-                    response_text = json_match.group(0)
-                
-                result = json.loads(response_text)
+                result = extract_json(response_text)
+                if not isinstance(result, dict):
+                    raise ValueError("No complete JSON object in gap-fill response")
                 
                 generated_keywords = result.get('keywords', [])
                 generated_trigger_words = result.get('trigger_words', [])
@@ -10764,10 +10632,8 @@ Respond ONLY with valid JSON, no other text."""
                 think=False,
             )
             
-            json_match = re.search(r'\{.*\}', content, re.DOTALL)
-            if json_match:
-                interpretation = json.loads(json_match.group())
-            else:
+            interpretation = extract_json(content)
+            if not isinstance(interpretation, dict):
                 interpretation = {
                     'data_interpretation': content[:200],
                     'field_purpose': 'Unable to parse LLM response',

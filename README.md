@@ -1,3 +1,9 @@
+---
+template-id: T-RME
+template-version: 1.0
+applies-to: README.md
+---
+
 # SQL Agent MCP Server
 
 `sql-agent-mcp-server` exposes natural-language SQL tooling over REST, Web UI, MCP, and A2A-compatible endpoints.
@@ -7,7 +13,7 @@
 Prerequisites:
 
 - Docker 24 or newer with BuildKit enabled
-- Python 3.12 if you run the package locally
+- Python 3.13 if you run the package locally (project runtime contract, W28R-3021)
 - Public package source: `https://pypi.org/simple/` (override with `PUBLIC_PYPI_INDEX_URL`)
 
 Build the public image (see [EXTERNAL-BUILD.md](EXTERNAL-BUILD.md) for full guidance):
@@ -28,7 +34,7 @@ The smoke run uses [env-example](env-example) and probes:
 ## Local Development
 
 ```bash
-python3 -m venv .venv
+python3.13 -m venv .venv
 . .venv/bin/activate
 pip install --upgrade pip
 pip install --index-url https://pypi.org/simple/ -r requirements.lock

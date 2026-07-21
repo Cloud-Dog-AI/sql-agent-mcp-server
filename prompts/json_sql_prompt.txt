@@ -3,14 +3,12 @@ Respond with exactly one JSON object following this schema:
 SCHEMA:
 {
   "decision": "generate_sql",
-  "thinking": {
+  "grounding": {
     "tables_found": ["table1"],
     "columns_verified": {"table1": ["col1", "col2"]},
-    "analysis": "brief reasoning"
+    "schema_basis": "brief schema evidence"
   },
   "sql_query": "SELECT col1, col2 FROM table1 WHERE condition LIMIT {top_k};",
-  "chosen_join_plan": "Plan ID used (if multi-table) or 'N/A' if single table",
-  "rationale": "Why this query answers the question",
   "confidence": "high"
 }
 
@@ -19,7 +17,6 @@ Generate SQL query using ONLY the table and column names from the tool results b
 Use {sql_dialect} syntax.
 Apply LIMIT {top_k} unless user specifies otherwise.
 If data is missing, use decision="cannot_answer" with sql_query=null.
-REQUIRED: Include "chosen_join_plan" and "rationale" fields in your response.
 
 ⚠️ CRITICAL RULE #1: COLUMN NAMES - USE EXACT NAMES FROM TOOL RESULTS
    - Copy column names EXACTLY as shown in field_details results - DO NOT simplify, shorten, or rename
@@ -64,56 +61,48 @@ TOOL RESULTS:
 EXAMPLE OUTPUT (SINGLE TABLE):
 {
   "decision": "generate_sql",
-  "thinking": {
+  "grounding": {
     "tables_found": ["table_a"],
     "columns_verified": {"table_a": ["col_id", "col_value"]},
-    "analysis": "Filter by col_value greater than threshold"
+    "schema_basis": "Filter by col_value greater than threshold"
   },
   "sql_query": "SELECT col_id, col_value FROM table_a WHERE col_value > 70 LIMIT 10;",
-  "chosen_join_plan": "N/A - single table query",
-  "rationale": "Query directly filters table_a for values above threshold",
   "confidence": "high"
 }
 
 EXAMPLE OUTPUT (MULTI-TABLE - USE JOIN):
 {
   "decision": "generate_sql",
-  "thinking": {
+  "grounding": {
     "tables_found": ["table_a", "table_b"],
     "columns_verified": {"table_a": ["col_id", "col_metric_a"], "table_b": ["col_id", "col_metric_b"]},
-    "analysis": "Need data from two tables - use JOIN on col_id"
+    "schema_basis": "Need data from two tables - use JOIN on col_id"
   },
   "sql_query": "SELECT a.col_id, a.col_metric_a, b.col_metric_b FROM table_a a JOIN table_b b ON a.col_id = b.col_id WHERE a.col_id = 'value_x' LIMIT 10;",
-  "chosen_join_plan": "Plan 1 - entity_match (join on col_id field)",
-  "rationale": "Both tables have col_id field, joining on this common entity identifier retrieves correlated data",
   "confidence": "high"
 }
 
 EXAMPLE OUTPUT (RANKING/THRESHOLD QUERY - MUST INCLUDE MEASURE COLUMN):
 {
   "decision": "generate_sql",
-  "thinking": {
+  "grounding": {
     "tables_found": ["table_a"],
     "columns_verified": {"table_a": ["col_name", "col_value"]},
-    "analysis": "User asks about col_value in a range - must show both entity AND value"
+    "schema_basis": "User asks about col_value in a range - must show both entity AND value"
   },
   "sql_query": "SELECT col_name, col_value FROM table_a WHERE col_value BETWEEN 20 AND 25 LIMIT 10;",
-  "chosen_join_plan": "N/A - single table query",
-  "rationale": "Query filters col_value by range - MUST include both col_name and col_value so user can see the actual values",
   "confidence": "high"
 }
 
 EXAMPLE OUTPUT (TOP/BOTTOM LATEST YEAR - TEMPORAL TABLE):
 {
   "decision": "generate_sql",
-  "thinking": {
+  "grounding": {
     "tables_found": ["table_a"],
     "columns_verified": {"table_a": ["country_name", "year", "score"]},
-    "analysis": "User wants top and bottom rankings for the latest year only, so each UNION branch must filter to the same latest year before ORDER BY/LIMIT"
+    "schema_basis": "User wants top and bottom rankings for the latest year only, so each UNION branch must filter to the same latest year before ORDER BY/LIMIT"
   },
   "sql_query": "SELECT country_name, score FROM table_a WHERE year = (SELECT MAX(year) FROM table_a) ORDER BY score DESC LIMIT 10 UNION ALL SELECT country_name, score FROM table_a WHERE year = (SELECT MAX(year) FROM table_a) ORDER BY score ASC LIMIT 10;",
-  "chosen_join_plan": "N/A - single temporal table",
-  "rationale": "Each UNION branch is constrained to the same latest year, which avoids duplicate countries from older years",
   "confidence": "high"
 }
 

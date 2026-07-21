@@ -24,9 +24,10 @@ from cloud_dog_logging import AppLogger, get_logger
 import httpx
 from cloud_dog_llm.config.models import ProviderConfig
 from cloud_dog_llm.domain.models import LLMRequest, Message
+from cloud_dog_llm.providers.base import ProviderAdapter
+from cloud_dog_llm.providers.factory import create_provider
 
 from src.llm.cloud_dog_llm_compat import (
-    SQLAgentOllamaAdapter,
     build_httpx_verify_value,
     run_coro_sync,
 )
@@ -38,6 +39,7 @@ class OllamaManager:
     def __init__(
         self,
         base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
         logger: Optional[AppLogger] = None,
         auto_pull: bool = None,
         verify_ssl: bool = True,
@@ -45,6 +47,7 @@ class OllamaManager:
         if not base_url:
             raise ValueError("Ollama base_url must be provided by configuration")
         self.base_url = str(base_url).rstrip("/")
+        self.api_key = str(api_key or "").strip()
         self.logger = logger or get_logger(__name__)
         self.verify_ssl = bool(verify_ssl)
         self.auto_pull = bool(auto_pull) if auto_pull is not None else False
@@ -57,26 +60,46 @@ class OllamaManager:
             raise ValueError("Ollama base_url not configured - must set base_url in config")
         auto_pull = config.get("auto_pull", False)
         verify_ssl = bool(config.get("verify_ssl", True))
-        return cls(base_url=base_url, logger=logger, auto_pull=auto_pull, verify_ssl=verify_ssl)
+        api_key = config.get("api_key") or config.get("key")
+        return cls(
+            base_url=base_url,
+            api_key=api_key,
+            logger=logger,
+            auto_pull=auto_pull,
+            verify_ssl=verify_ssl,
+        )
+
+    def _auth_headers(self) -> Dict[str, str]:
+        """Return the configured authenticated transport headers, without logging them."""
+        if not self.api_key:
+            return {}
+        return {
+            "X-API-Key": self.api_key,
+            "Authorization": f"Bearer {self.api_key}",
+        }
 
     def _provider_config(self, *, model_name: str = "") -> ProviderConfig:
         return ProviderConfig(
             provider_id="ollama",
             base_url=self.base_url,
             model=str(model_name or ""),
+            api_key=self.api_key,
             timeout_seconds=60.0,
         )
 
-    def _adapter(self, *, model_name: str = "", timeout: float = 60.0) -> SQLAgentOllamaAdapter:
-        client = httpx.AsyncClient(
-            timeout=httpx.Timeout(timeout),
-            verify=build_httpx_verify_value(ignore_tls=not self.verify_ssl),
+    def _adapter(self, *, model_name: str = "", timeout: float = 60.0) -> ProviderAdapter:
+        if not self.verify_ssl:
+            raise ValueError("TLS verification cannot be disabled for shared provider inference")
+        config = self._provider_config(model_name=model_name)
+        config = ProviderConfig(
+            provider_id=config.provider_id,
+            base_url=config.base_url,
+            model=config.model,
+            api_key=config.api_key,
+            timeout_seconds=float(timeout),
+            reasoning_mode=config.reasoning_mode,
         )
-        return SQLAgentOllamaAdapter(
-            self._provider_config(model_name=model_name),
-            verify_ssl=self.verify_ssl,
-            client=client,
-        )
+        return create_provider(config)
 
     def _request_json(
         self,
@@ -92,7 +115,12 @@ class OllamaManager:
                 verify=build_httpx_verify_value(ignore_tls=not self.verify_ssl),
             ) as client:
                 try:
-                    response = await client.request(method.upper(), f"{self.base_url}{endpoint}", json=json_data)
+                    response = await client.request(
+                        method.upper(),
+                        f"{self.base_url}{endpoint}",
+                        json=json_data,
+                        headers=self._auth_headers(),
+                    )
                     response.raise_for_status()
                     if not response.text:
                         return {}
@@ -126,7 +154,12 @@ class OllamaManager:
             ) as client:
                 try:
                     start_time = time.time()
-                    async with client.stream("POST", f"{self.base_url}{endpoint}", json=json_data) as response:
+                    async with client.stream(
+                        "POST",
+                        f"{self.base_url}{endpoint}",
+                        json=json_data,
+                        headers=self._auth_headers(),
+                    ) as response:
                         response.raise_for_status()
                         async for line in response.aiter_lines():
                             if time.time() - start_time > timeout:
@@ -163,7 +196,10 @@ class OllamaManager:
     def check_connection(self) -> bool:
         try:
             self.logger.debug("Checking Ollama connection at %s...", self.base_url)
-            healthy = bool(run_coro_sync(self._adapter(timeout=10.0).health()))
+            # Ollama does not expose the generic provider health contract used by
+            # every shared adapter. Its supported, authenticated readiness probe
+            # is the model catalogue endpoint used by the lifecycle operations.
+            healthy = self._request_json("/api/tags", timeout=10.0) is not None
             if healthy:
                 self.logger.debug(" Ollama server is reachable")
             else:
@@ -257,7 +293,7 @@ class OllamaManager:
             request = LLMRequest(
                 model=model_name,
                 messages=[Message(role="user", content=test_prompt)],
-                params={"think": False},
+                think=False,
                 stream=False,
             )
             response = run_coro_sync(self._adapter(model_name=model_name, timeout=float(timeout)).invoke(request))

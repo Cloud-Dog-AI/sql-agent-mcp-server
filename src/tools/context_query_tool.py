@@ -42,7 +42,13 @@ from src.utils.platform_storage import exists, read_json
 class ContextQueryTool:
     """Tool for querying database context metadata"""
     
-    def __init__(self, logger: Optional[AppLogger] = None, config: Optional[Any] = None, context_file: Optional[str] = None):
+    def __init__(
+        self,
+        logger: Optional[AppLogger] = None,
+        config: Optional[Any] = None,
+        context_file: Optional[str] = None,
+        context_data: Optional[Dict[str, Any]] = None,
+    ):
         """
         Initialize Context Query Tool
 
@@ -59,10 +65,12 @@ class ContextQueryTool:
             except Exception:
                 self.config = None
         self.context_file = str(context_file).strip() if context_file else None
-        self.context_data = None
+        self._context_override = context_data is not None
+        self.context_data = context_data
         # Runtime exclude list (optional; configured elsewhere)
         self._exclude_tables = set()
-        self.load_context()
+        if not self._context_override:
+            self.load_context()
     
     def load_context(self) -> bool:
         """Load context from explicit file override or in-memory ContextStore."""
@@ -174,9 +182,10 @@ Parameters:
         self.logger.debug(f"[CONTEXT_QUERY] Table: {table_name}")
         self.logger.debug(f"[CONTEXT_QUERY] Search: {search_term}")
 
-        # Refresh from the latest authoritative context source so both tool
-        # responses and cache fingerprints track rebuilds correctly.
-        self.load_context()
+        # Refresh shared runtime context, while a profile-bound agent retains
+        # its explicitly supplied database context for the full query.
+        if not self._context_override:
+            self.load_context()
         
         if not self.context_data:
             self.logger.warning("[CONTEXT_QUERY] Context data not loaded!")

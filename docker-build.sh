@@ -81,6 +81,10 @@ FOLDER="cloud-dog"
 REGISTRY="${REGISTRY:-}"
 PIP_CONF=".pip.conf.build"
 CA_BUNDLE_FILE=".ca-bundle.build"
+cleanup_build_secrets() {
+  rm -f "${PIP_CONF}" "${CA_BUNDLE_FILE}"
+}
+trap cleanup_build_secrets EXIT
 
 # ── Publication tag isolation (W28A-831) ──────────────────────────
 # PUBLICATION_TAG_SUFFIX appends an isolation suffix (e.g. boundary-test)
@@ -118,7 +122,6 @@ echo "=========================================="
 if [[ "${VARIANT}" == "public" ]]; then
   PUBLIC_PYPI_INDEX_URL="${PUBLIC_PYPI_INDEX_URL:-https://pypi.org/simple/}"
   PYPI_URL="${PYPI_URL:-${PUBLIC_PYPI_INDEX_URL}}"
-  echo "Public package index: ${PUBLIC_PYPI_INDEX_URL}"
 else
   PUBLIC_PYPI_INDEX_URL=""
   # Internal/dev builds supply their package index via the PYPI_URL env var.
@@ -127,8 +130,25 @@ else
 fi
 PYPI_USERNAME="${PYPI_USERNAME:-}"
 PYPI_PASSWORD="${PYPI_PASSWORD:-}"
-# Trusted host derived from the active index URL (no internal literal).
-PYPI_TRUSTED_HOST="$(python3 -c "from urllib.parse import urlsplit; print(urlsplit('${PYPI_URL}').hostname or 'pypi.example.com')")"
+# Only the secret-mounted pip.conf may contain URL userinfo. Derive credential-free
+# values via argv so credentials cannot enter shell source, build args, image history,
+# or diagnostics when callers provide an authenticated index URL directly.
+readarray -t _PYPI_SAFE_PARTS < <(python3 - "${PYPI_URL}" <<'PY'
+import sys
+from urllib.parse import urlsplit, urlunsplit
+
+parsed = urlsplit(sys.argv[1])
+host = parsed.hostname or "pypi.example.com"
+netloc = f"[{host}]" if ":" in host else host
+if parsed.port is not None:
+    netloc = f"{netloc}:{parsed.port}"
+print(host)
+print(urlunsplit((parsed.scheme or "https", netloc, parsed.path, parsed.query, parsed.fragment)))
+PY
+)
+PYPI_TRUSTED_HOST="${_PYPI_SAFE_PARTS[0]}"
+PYPI_SAFE_URL="${_PYPI_SAFE_PARTS[1]}"
+echo "Package index host: ${PYPI_TRUSTED_HOST} (credentials redacted)."
 
 # Generate pip.conf for index credentials (consumed by Dockerfile via secret mount).
 # Both variants use a single index-url; no extra-index fallback is allowed.
@@ -151,7 +171,6 @@ elif [[ -n "${PYPI_USERNAME}" ]] && [[ -n "${PYPI_PASSWORD}" ]]; then
 [global]
 index-url = https://${PYPI_USERNAME}:${PYPI_PASSWORD}@${PYPI_URL#https://}
 trusted-host = ${PYPI_TRUSTED_HOST}
-               files.pythonhosted.org
 EOF
   echo "pip.conf generated with authenticated single-index access (dev variant)."
 else
@@ -160,7 +179,6 @@ else
 [global]
 index-url = ${PYPI_URL}
 trusted-host = ${PYPI_TRUSTED_HOST}
-               files.pythonhosted.org
 EOF
   echo "pip.conf generated with anonymous single-index access (dev variant)."
 fi
@@ -204,10 +222,10 @@ fi
 
 PUBLIC_INDEX_BUILD_ARG=()
 if [[ "${VARIANT}" == "public" ]]; then
-  PUBLIC_INDEX_BUILD_ARG=(--build-arg PUBLIC_PYPI_INDEX_URL="${PUBLIC_PYPI_INDEX_URL}")
+  PUBLIC_INDEX_BUILD_ARG=(--build-arg PUBLIC_PYPI_INDEX_URL="${PYPI_SAFE_URL}")
 else
   # Dev/internal Dockerfile takes its index host via ARGs (no internal literal in source).
-  PUBLIC_INDEX_BUILD_ARG=(--build-arg PYPI_URL="${PYPI_URL}" --build-arg PYPI_TRUSTED_HOST="${PYPI_TRUSTED_HOST}")
+  PUBLIC_INDEX_BUILD_ARG=(--build-arg PYPI_URL="${PYPI_SAFE_URL}" --build-arg PYPI_TRUSTED_HOST="${PYPI_TRUSTED_HOST}")
 fi
 
 # ── W28C-1719 publish-before-pin guard + build-provenance revision label (fail-closed) ──
@@ -219,6 +237,16 @@ _PBP_REV="$(git -C "${_PBP_DIR}" rev-parse HEAD 2>/dev/null || echo unknown)"
 SOURCE_COMMIT="${_PBP_REV}"
 SOURCE_BRANCH="$(git -C "${_PBP_DIR}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+# W28R-3021 Cloud-Dog-only boundary hardening: when an internal REGISTRY is set,
+# tag the buildx output with the fully-qualified internal registry name directly so
+# BuildKit never expands an unqualified name to the public `docker.io/...` default in
+# the build log. The short local alias is created afterwards from the internal image.
+if [[ -n "${REGISTRY}" && -z "${PUBLICATION_TAG_SUFFIX}" ]]; then
+  BUILDX_PRIMARY_TAG="${REGISTRY}/${FOLDER}/${CONTAINER}:${EFFECTIVE_TAG}"
+else
+  BUILDX_PRIMARY_TAG="${FOLDER}/${CONTAINER}:${EFFECTIVE_TAG}"
+fi
 
 DOCKER_BUILDKIT=1 docker buildx build \
   --label "org.opencontainers.image.revision=${_PBP_REV}" \
@@ -238,16 +266,17 @@ DOCKER_BUILDKIT=1 docker buildx build \
   --build-arg SOURCE_COMMIT="${SOURCE_COMMIT}" \
   --build-arg SOURCE_BRANCH="${SOURCE_BRANCH}" \
   --build-arg BUILD_DATE="${BUILD_DATE}" \
-  -t "${FOLDER}/${CONTAINER}:${EFFECTIVE_TAG}" \
+  -t "${BUILDX_PRIMARY_TAG}" \
   . 2>&1 | tee docker-build.log
 
 BUILD_STATUS=${PIPESTATUS[0]}
 
 if [[ ${BUILD_STATUS} -eq 0 ]]; then
-  echo "Build OK: ${FOLDER}/${CONTAINER}:${EFFECTIVE_TAG}"
+  echo "Build OK: ${BUILDX_PRIMARY_TAG}"
   if [[ -n "${REGISTRY}" && -z "${PUBLICATION_TAG_SUFFIX}" ]]; then
-    docker tag "${FOLDER}/${CONTAINER}:${EFFECTIVE_TAG}" \
-      "${REGISTRY}/${FOLDER}/${CONTAINER}:${EFFECTIVE_TAG}"
+    # Create the short local alias from the internal registry image (local metadata only).
+    docker tag "${BUILDX_PRIMARY_TAG}" \
+      "${FOLDER}/${CONTAINER}:${EFFECTIVE_TAG}"
     echo "Tagged: ${REGISTRY}/${FOLDER}/${CONTAINER}:${EFFECTIVE_TAG}"
   elif [[ -n "${PUBLICATION_TAG_SUFFIX}" ]]; then
     echo "Publication test image (suffix=${PUBLICATION_TAG_SUFFIX}); internal registry tag skipped (W28A-831 isolation)."
@@ -259,5 +288,4 @@ else
 fi
 
 # ── Cleanup secrets ──────────────────────────────────────────────
-rm -f "${PIP_CONF}" "${CA_BUNDLE_FILE}"
 exit ${BUILD_STATUS}

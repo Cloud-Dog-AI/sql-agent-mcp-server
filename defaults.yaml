@@ -184,6 +184,10 @@ llm:
   stop: []  # List of strings to stop generation (e.g., ["\n\n\n", "```\n\n"] )
   format: null  # Optional structured output format (e.g., "json" for Ollama top-level format)
   think: null  # Ollama thinking mode override (null=provider default, true/false to force)
+  think_budget: null  # Optional positive reasoning budget; requires think=true
+  openrouter:
+    http_referer: "https://cloud-dog.net"
+    x_title: "Cloud-Dog"
   
   # Query Flow Mode
   query_flow_mode: "direct"  # "direct" (prose-based, faster) or "json-structured" (enforced tool calling, more reliable)
@@ -874,10 +878,10 @@ agent:
     SCHEMA:
     {
       "decision": "generate_sql",
-      "thinking": {
+      "grounding": {
         "tables_found": ["table1"],
         "columns_verified": {"table1": ["col1", "col2"]},
-        "analysis": "brief reasoning"
+        "schema_basis": "brief schema evidence"
       },
       "sql_query": "SELECT col1, col2 FROM table1 WHERE condition LIMIT {top_k};",
       "confidence": "high"
@@ -989,10 +993,10 @@ agent:
     EXAMPLE OUTPUT (SINGLE TABLE):
     {
       "decision": "generate_sql",
-      "thinking": {
+      "grounding": {
         "tables_found": ["table_a"],
         "columns_verified": {"table_a": ["entity_id", "metric_value"]},
-        "analysis": "Filter by metric_value greater than threshold"
+        "schema_basis": "Filter by metric_value greater than threshold"
       },
       "sql_query": "SELECT entity_id, metric_value FROM table_a WHERE metric_value > 70 LIMIT 10;",
       "confidence": "high"
@@ -1001,10 +1005,10 @@ agent:
     EXAMPLE OUTPUT (MULTI-TABLE - USE JOIN):
     {
       "decision": "generate_sql",
-      "thinking": {
+      "grounding": {
         "tables_found": ["table_a", "table_b"],
         "columns_verified": {"table_a": ["entity_id", "metric_a"], "table_b": ["entity_id", "metric_b"]},
-        "analysis": "Need data from two tables - use JOIN on entity_id"
+        "schema_basis": "Need data from two tables - use JOIN on entity_id"
       },
       "sql_query": "SELECT a.entity_id, a.metric_a, b.metric_b FROM table_a a JOIN table_b b ON a.entity_id = b.entity_id WHERE a.entity_id = 'value_x' LIMIT 10;",
       "confidence": "high"
@@ -1013,10 +1017,10 @@ agent:
     EXAMPLE OUTPUT (TOP/BOTTOM N - USE UNION ALL):
     {
       "decision": "generate_sql",
-      "thinking": {
+      "grounding": {
         "tables_found": ["table_a"],
         "columns_verified": {"table_a": ["entity_id", "metric_score", "col_date"]},
-        "analysis": "User wants top 10 and bottom 10 - use UNION ALL with two queries, filter to latest col_date in WHERE clause of each SELECT"
+        "schema_basis": "User wants top 10 and bottom 10 - use UNION ALL with two queries, filter to latest col_date in WHERE clause of each SELECT"
       },
       "sql_query": "SELECT entity_id, metric_score FROM table_a WHERE col_date = (SELECT MAX(col_date) FROM table_a) ORDER BY metric_score DESC LIMIT 10 UNION ALL SELECT entity_id, metric_score FROM table_a WHERE col_date = (SELECT MAX(col_date) FROM table_a) ORDER BY metric_score ASC LIMIT 10;",
       "confidence": "high"
@@ -1025,10 +1029,10 @@ agent:
     EXAMPLE OUTPUT (INTERSECTION QUERY):
     {
       "decision": "generate_sql",
-      "thinking": {
+      "grounding": {
         "tables_found": ["table_a", "table_b"],
         "columns_verified": {"table_a": ["entity_id", "metric_a"], "table_b": ["entity_id", "metric_b"]},
-        "analysis": "Query asks for 'top N for both X and Y' - this requires intersection. Use CTEs with ROW_NUMBER() to rank each metric separately, then join on entities that rank <= N in both. CRITICAL: CTEs only contain entity_id and rnk - you MUST join back to original tables (table_a, table_b) to get actual metric values. Do NOT select metric values from CTE aliases."
+        "schema_basis": "Query asks for 'top N for both X and Y' - this requires intersection. Use CTEs with ROW_NUMBER() to rank each metric separately, then join on entities that rank <= N in both. CRITICAL: CTEs only contain entity_id and rnk - you MUST join back to original tables (table_a, table_b) to get actual metric values. Do NOT select metric values from CTE aliases."
       },
       "sql_query": "WITH top_metric_a AS (SELECT entity_id, ROW_NUMBER() OVER (ORDER BY metric_a DESC) as rnk FROM table_a), top_metric_b AS (SELECT entity_id, ROW_NUMBER() OVER (ORDER BY metric_b DESC) as rnk FROM table_b) SELECT a.entity_id, a.metric_a, b.metric_b FROM top_metric_a ta JOIN top_metric_b tb ON ta.entity_id = tb.entity_id JOIN table_a a ON ta.entity_id = a.entity_id JOIN table_b b ON tb.entity_id = b.entity_id WHERE ta.rnk <= N AND tb.rnk <= N ORDER BY a.metric_a DESC, b.metric_b DESC;",
       "confidence": "high"
@@ -1043,6 +1047,7 @@ agent:
   # Retries only when model returns invalid JSON payloads (e.g. {}).
   json_sql_generation_contract_retries: 1
   json_sql_generation_contract_retry_temperature: 0.0
+  json_discovery_max_tool_calls: 4
 
   # Model-scoped query-flow overrides (opt-in by llm.model key normalised to snake_case).
   # Example: qwen3.5:9b -> qwen3_5_9b
@@ -1180,14 +1185,9 @@ test:
       questions:
         - "Return exactly 5 rows with a text label and one numeric score in the latest available year."
         - "Show 5 rows with a text label and one numeric value, ordered by the numeric value ascending."
-      min_thinking_length: 120
       min_answer_length: 120
       min_rows: 1
       require_sql: true
-      require_tool_evidence: true
-      tool_evidence_phrases:
-        - "PHASE 2 - TOOL EXECUTION"
-        - "structured_context_search"
       prompt_term_min_length: 14
       request_timeout: 60
       job_timeout: 600
@@ -1278,3 +1278,9 @@ cache:
   backend: "memory"
   ttl_seconds: 3600
   max_entries: 1000
+  # W28C-1722 cache-hit fast path (FR): authorised terminal NL-query result cache
+  # probed at the /query submission chokepoint before the queue wait. Uses the
+  # configured cache backend above (redis when configured+running -> cross-process).
+  fastpath:
+    enabled: true
+    ttl_seconds: 86400

@@ -4,17 +4,18 @@
 
 # Core dependencies
 python-dotenv==1.0.0
-pyyaml==6.0.1
-cloud_dog_config==0.3.3
-cloud_dog_db>=0.3.2
-cloud_dog_logging>=0.4.1
-cloud_dog_api_kit==0.13.0
-cloud_dog_idam==0.5.3
-cloud_dog_cache>=0.2.0
-cloud_dog_jobs==0.4.2
-cloud_dog_llm==0.4.0
+pyyaml==6.0.3
+# Cloud-Dog platform packages — exact approved versions, resolved from the configured package index.
+cloud_dog_config==0.3.5
+cloud_dog_db==0.3.3
+cloud_dog_logging==0.4.1
+cloud_dog_api_kit==0.14.1
+cloud_dog_idam==0.5.4
+cloud_dog_cache==0.2.3
+cloud_dog_jobs==0.4.4
+cloud_dog_llm==0.4.4
 cloud-dog-storage==0.1.8
-cloud-dog-agent==0.2.0
+cloud-dog-agent==0.3.2
 
 # Langchain and LangGraph
 langchain==0.3.30
@@ -36,7 +37,8 @@ langchain-ollama==0.3.10
 sqlalchemy==2.0.35
 pymysql==1.1.1
 psycopg[binary]==3.2.12
-psycopg2-binary==2.9.9
+# W28R-3021: 2.9.12 ships cp313 wheels (2.9.9 had none -> source build failed under Python 3.13)
+psycopg2-binary==2.9.12
 
 # Web frameworks
 fastapi>=0.130

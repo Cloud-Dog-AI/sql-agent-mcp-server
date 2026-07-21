@@ -7,7 +7,11 @@ name = "sql-agent-mcp-server"
 version = "1.0.1RC1"
 description = "Cloud-Dog SQL Agent MCP Server"
 readme = "README.md"
-requires-python = ">=3.12"
+# W28R-3021: project-local runtime contract aligned to Python 3.13 (CPython 3.13.x).
+# The remediated runtime is Python 3.13; Python 3.10/3.11/3.12 are no longer the
+# normal supported runtime for this service (Dockerfile, .python-version, local
+# .venv, lint target, and runtime preflight all enforce 3.13).
+requires-python = ">=3.13"
 license = { text = "Apache-2.0" }
 authors = [
   { name = "Cloud-Dog, Viewdeck Engineering Limited" }
@@ -15,20 +19,24 @@ authors = [
 keywords = ["sql", "mcp", "fastapi", "cloud-dog"]
 classifiers = [
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.13",
   "License :: OSI Approved :: Apache Software License",
   "Operating System :: OS Independent"
 ]
 dependencies = [
-  "cloud_dog_config==0.3.3",
-  "cloud_dog_db>=0.3.2",
-  "cloud_dog_logging>=0.4.1",
-  "cloud_dog_api_kit==0.13.0",
-  "cloud_dog_idam==0.5.3",
-  "cloud_dog_cache>=0.2.0",
-  "cloud_dog_jobs==0.4.2",
-  "cloud_dog_llm==0.4.0",
+  # W28R-3021: exact latest approved Cloud-Dog package versions resolved from the
+  # approved internal package registry at service-release creation and
+  # committed consistently across every build dependency surface (RULES §1.7).
+  "cloud_dog_config==0.3.5",
+  "cloud_dog_db==0.3.3",
+  "cloud_dog_logging==0.4.1",
+  "cloud_dog_api_kit==0.14.1",
+  "cloud_dog_idam==0.5.4",
+  "cloud_dog_cache==0.2.3",
+  "cloud_dog_jobs==0.4.4",
+  "cloud_dog_llm==0.4.4",
   "cloud-dog-storage==0.1.8",
-  "cloud-dog-agent==0.2.0",
+  "cloud-dog-agent==0.3.2",
   "hvac>=2.4.0",
   "psutil>=7.0.0",
   "psycopg[binary]>=3.0.7",
@@ -67,3 +75,8 @@ markers = [
 
 [project.urls]
 "Source" = "https://github.com/cloud-dog-ai/sql-agent-mcp-server"
+
+[tool.ruff]
+# W28R-3021: lint/tool target aligned to the Python 3.13 runtime contract.
+target-version = "py313"
+line-length = 120

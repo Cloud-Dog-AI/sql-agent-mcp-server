@@ -1,10 +1,10 @@
 Return exactly one JSON object with this schema:
 {
   "decision": "generate_sql",
-  "thinking": {
+  "grounding": {
     "tables_found": ["table1"],
     "columns_verified": {"table1": ["col_a", "col_b"]},
-    "analysis": "brief"
+    "schema_basis": "brief"
   },
   "sql_query": "SELECT ...",
   "confidence": "high"

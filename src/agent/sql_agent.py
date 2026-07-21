@@ -28,6 +28,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from cloud_dog_logging import AppLogger, get_logger
+from cloud_dog_llm.structured.extractor import extract_json
+from cloud_dog_llm.structured.repair import parse_and_validate, repair_structured
 from langchain_community.agent_toolkits import SQLDatabaseToolkit
 from langchain_community.utilities import SQLDatabase
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -54,8 +56,51 @@ from src.tools import ContextQueryTool
 from src.utils.platform_storage import ensure_dir, list_dir, read_json, resolve_path, write_json
 
 
+_DISCOVERY_RESPONSE_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "decision": {"type": "string", "enum": ["tool_call", "cannot_answer"]},
+        "concepts": {"type": "array", "items": {"type": "string"}},
+        "tool_calls": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "function": {"type": "string", "enum": ["search_keywords"]},
+                    "params": {
+                        "type": "object",
+                        "properties": {"search_term": {"type": "string"}},
+                        "required": ["search_term"],
+                        "additionalProperties": False,
+                    },
+                },
+                "required": ["function", "params"],
+                "additionalProperties": False,
+            },
+        },
+        "error": {"type": ["string", "null"]},
+    },
+    "required": ["decision", "concepts", "tool_calls"],
+    "additionalProperties": False,
+}
+
+_SQL_RESPONSE_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "decision": {"type": "string", "enum": ["generate_sql", "cannot_answer"]},
+        "grounding": {"type": "object"},
+        "sql_query": {"type": ["string", "null"]},
+        "confidence": {"type": "string"},
+        "error": {"type": ["string", "null"]},
+    },
+    "required": ["decision", "sql_query", "confidence"],
+    "additionalProperties": False,
+}
+
+
 class QueryProgress:
     """Track query progress"""
+
     def __init__(self):
         self.is_running = False
         self.question = ""
@@ -65,7 +110,7 @@ class QueryProgress:
         self.lock = threading.RLock()
         self.input_tokens = 0  # Track approximate input size
         self.output_tokens = 0  # Track approximate output size
-    
+
     def start(self, question: str):
         with self.lock:
             self.is_running = True
@@ -75,20 +120,20 @@ class QueryProgress:
             self.message = "Starting..."
             self.input_tokens = len(question.split())  # Rough token estimate
             self.output_tokens = 0
-    
+
     def update(self, message: str):
         with self.lock:
             self.last_update = datetime.now()
             self.message = message
-    
+
     def stop(self):
         with self.lock:
             self.is_running = False
-    
+
     def set_output(self, output_text: str):
         with self.lock:
             self.output_tokens = len(output_text.split())
-    
+
     def get_status(self) -> Dict[str, Any]:
         with self.lock:
             elapsed = (datetime.now() - self.start_time).total_seconds() if self.start_time else 0
@@ -98,7 +143,7 @@ class QueryProgress:
                 "elapsed_seconds": int(elapsed),
                 "message": self.message,
                 "input_tokens": self.input_tokens,
-                "output_tokens": self.output_tokens
+                "output_tokens": self.output_tokens,
             }
 
 
@@ -112,7 +157,7 @@ class QueryProgress:
 # Covers: FR-08
 class SQLAgent:
     """SQL Agent for natural language database queries"""
-    
+
     # Class-level query progress tracker
     _query_progress = QueryProgress()
 
@@ -209,7 +254,6 @@ class SQLAgent:
                 return parsed
         return None
 
-    
     @staticmethod
     def _resolve_json_response_format(value: Any) -> Optional[str]:
         """Resolve per-model JSON response format override for query flow calls."""
@@ -266,6 +310,54 @@ class SQLAgent:
         return f"```sql\n{sql_query}\n```\n\n[Query Result]\n{sql_result}"
 
     @staticmethod
+    def _sanitize_public_result(result: Any) -> Any:
+        """Remove private reasoning and internal prompts from every public result path."""
+        private_keys = {
+            "thinking",
+            "thinking_preview",
+            "reasoning",
+            "reasoning_content",
+            "reasoning_details",
+            "chain_of_thought",
+            "system_prompt",
+            "system_context",
+            "combined_prompt",
+            "raw_provider_response",
+            "raw_response",
+            "agent_trace",
+        }
+        if isinstance(result, dict):
+            return {
+                key: SQLAgent._sanitize_public_result(value)
+                for key, value in result.items()
+                if str(key).lower() not in private_keys
+            }
+        if isinstance(result, list):
+            return [SQLAgent._sanitize_public_result(value) for value in result]
+        if isinstance(result, tuple):
+            return tuple(SQLAgent._sanitize_public_result(value) for value in result)
+        if isinstance(result, str):
+            return _strip_think(result)
+        return result
+
+    @staticmethod
+    def _bounded_discovery_terms(discovery_data: Dict[str, Any], maximum: int) -> List[str]:
+        """Validate the discovery tool contract and return its bounded search terms."""
+        tool_calls = list(discovery_data.get("tool_calls") or [])
+        if len(tool_calls) > maximum:
+            raise ValueError(f"Discovery requested too many tool calls (maximum {maximum})")
+        terms: List[str] = []
+        for tool_call in tool_calls:
+            if not isinstance(tool_call, dict) or tool_call.get("function") != "search_keywords":
+                raise ValueError("Discovery requested an unsupported tool")
+            term = str((tool_call.get("params") or {}).get("search_term") or "").strip()
+            if not term:
+                raise ValueError("Discovery requested search_keywords without a search term")
+            if term not in terms:
+                terms.append(term)
+        return terms
+
+    @staticmethod
     def _requires_regional_pm25_cannot_answer(question: str) -> bool:
         """Detect region-level PM2.5 requests that require an explicit schema-limit answer."""
         text = unicodedata.normalize("NFKD", str(question or "")).encode("ascii", "ignore").decode("ascii")
@@ -290,71 +382,75 @@ class SQLAgent:
         job_id: Optional[str] = None,
     ) -> Tuple[Optional[Dict[str, Any]], str]:
         """
-        Parse SQL-generation JSON and retry in-flow when payload is contract-invalid.
+        Validate SQL-generation JSON and perform at most one shared-package repair.
 
         This is not a fallback to another flow: it re-issues the same phase with
         a stricter output contract to enforce valid JSON fields.
         """
-        sql_data = self._extract_json_from_response(sql_response)
-        if self._sql_generation_payload_is_valid(sql_data):
-            return sql_data, sql_response
-
         strict_suffix = """
 
 CRITICAL OUTPUT CONTRACT (MUST FOLLOW):
 - Return exactly one valid JSON object.
-- REQUIRED keys: decision, thinking, sql_query, confidence.
+- REQUIRED keys: decision, sql_query, confidence.
 - decision MUST be either "generate_sql" or "cannot_answer".
 - If decision is "generate_sql", sql_query MUST be a non-empty SQL string.
 - NEVER return {} or an empty object.
 - No prose, no markdown, no code fences, no <think> tags.
 """
 
-        max_retries = max(0, int(contract_retries or 0))
         last_response = sql_response
+        repair_attempts = 0
+        max_retries = min(1, max(0, int(contract_retries or 0)))
 
-        for attempt in range(1, max_retries + 1):
+        def _repair(_unvalidated_text: str, validation_error: str) -> str:
+            nonlocal last_response, repair_attempts
+            repair_attempts += 1
             if job_id:
                 self.logger.warning(
-                    f"[{job_id}] SQL generation payload invalid (attempt {attempt}/{max_retries}); "
-                    "retrying with strict JSON contract"
+                    f"[{job_id}] SQL generation payload invalid; performing bounded contract repair "
+                    f"({repair_attempts}/{max_retries})"
                 )
-            try:
-                retry_response = self.llm_service.call_llm(
-                    prompt=sql_gen_prompt + strict_suffix,
-                    timeout=phase3_timeout,
-                    temperature=retry_temperature,
-                    stream=False,
-                    model=model,
-                    num_predict=phase3_num_predict,
-                    num_ctx=options.get('num_ctx'),
-                    top_p=options.get('top_p'),
-                    top_k=options.get('top_k'),
-                    repeat_penalty=options.get('repeat_penalty'),
-                    mirostat=options.get('mirostat'),
-                    mirostat_tau=options.get('mirostat_tau'),
-                    mirostat_eta=options.get('mirostat_eta'),
-                    seed=options.get('seed'),
-                    stop=options.get('stop'),
-                    format=json_response_format,
-                    think=json_think,
-                )
-            except Exception as retry_error:
-                if job_id:
-                    self.logger.warning(
-                        f"[{job_id}] SQL generation contract retry {attempt}/{max_retries} failed: {retry_error}"
-                    )
-                continue
+            last_response = self.llm_service.call_llm(
+                prompt=f"{sql_gen_prompt}{strict_suffix}\nVALIDATION ERROR: {validation_error}",
+                timeout=phase3_timeout,
+                temperature=retry_temperature,
+                stream=False,
+                model=model,
+                num_predict=phase3_num_predict,
+                num_ctx=options.get("num_ctx"),
+                top_p=options.get("top_p"),
+                top_k=options.get("top_k"),
+                repeat_penalty=options.get("repeat_penalty"),
+                mirostat=options.get("mirostat"),
+                mirostat_tau=options.get("mirostat_tau"),
+                mirostat_eta=options.get("mirostat_eta"),
+                seed=options.get("seed"),
+                stop=options.get("stop"),
+                format=json_response_format,
+                think=json_think,
+                json_schema=_SQL_RESPONSE_SCHEMA,
+                response_format_name="sql_agent_sql_generation",
+                defer_structured_validation=True,
+            )
+            return last_response
 
-            last_response = retry_response
-            sql_data = self._extract_json_from_response(retry_response)
-            if self._sql_generation_payload_is_valid(sql_data):
-                if job_id:
-                    self.logger.info(
-                        f"[{job_id}] SQL generation payload contract satisfied on retry {attempt}/{max_retries}"
-                    )
-                return sql_data, retry_response
-
+        try:
+            sql_data, validation_error = repair_structured(
+                sql_response,
+                _SQL_RESPONSE_SCHEMA,
+                _repair,
+                max_retries=max_retries,
+            )
+            if sql_data is not None and not self._sql_generation_payload_is_valid(sql_data):
+                if repair_attempts >= max_retries:
+                    return None, last_response
+                last_response = _repair(last_response, "decision/sql_query semantic contract violation")
+                sql_data, validation_error = parse_and_validate(last_response, _SQL_RESPONSE_SCHEMA)
+            if validation_error is None and self._sql_generation_payload_is_valid(sql_data):
+                return sql_data, last_response
+        except Exception as repair_error:
+            if job_id:
+                self.logger.warning(f"[{job_id}] SQL generation contract repair failed: {repair_error}")
         return None, last_response
 
     def __init__(
@@ -365,11 +461,11 @@ CRITICAL OUTPUT CONTRACT (MUST FOLLOW):
         system_prompt: str,
         top_k: int = 10,
         logger: Optional[AppLogger] = None,
-        config: Optional[Dict[str, Any]] = None
+        config: Optional[Dict[str, Any]] = None,
     ):
         """
         Initialize SQL Agent
-        
+
         Args:
             llm: Language model instance
             db_uri: Database connection URI
@@ -386,72 +482,76 @@ CRITICAL OUTPUT CONTRACT (MUST FOLLOW):
         self.top_k = top_k
         self.logger = logger or get_logger(__name__)
         self.config = config or {}
-        
+
         # Initialize unified LLM service
         self.llm_service = LLMService(config=self.config, logger=self.logger)
-        
+
         self.db: Optional[SQLDatabase] = None
         self.toolkit: Optional[SQLDatabaseToolkit] = None
         self.agent: Optional[Any] = None
         self.chat_history: List[Any] = []
-        
+
         # Extract and store LLM configuration for query() method
         # MUST get from config - NO hardcoded defaults
-        base_url = self.config.get('llm.base_url')
-        model = self.config.get('llm.model')
+        base_url = self.config.get("llm.base_url")
+        model = self.config.get("llm.model")
         if not base_url:
-            raise ValueError("LLM base_url not configured - must set CLOUD_DOG__LLM__BASE_URL or llm.base_url in config")
+            raise ValueError(
+                "LLM base_url not configured - must set CLOUD_DOG__LLM__BASE_URL or llm.base_url in config"
+            )
         if not model:
             raise ValueError("LLM model not configured - must set CLOUD_DOG__LLM__MODEL or llm.model in config")
-        
+
         self._llm_config = {
-            'base_url': base_url,
-            'model': model,
-            'temperature': self.config.get('llm.temperature', 0.2),
-            'max_tokens': self.config.get('llm.max_tokens', 8192),
-            'context_window': self.config.get('llm.context_window', 8192),
-            'num_predict': self.config.get('llm.num_predict', 8192),
-            'top_p': self.config.get('llm.top_p', 0.9),
-            'top_k': self.config.get('llm.top_k', 40),
-            'repeat_penalty': self.config.get('llm.repeat_penalty', 1.1),
-            'mirostat': self.config.get('llm.mirostat', 0),
-            'mirostat_tau': self.config.get('llm.mirostat_tau', 5.0),
-            'mirostat_eta': self.config.get('llm.mirostat_eta', 0.1),
-            'seed': self.config.get('llm.seed'),
-            'stop': self.config.get('llm.stop', []),
-            'think': self.config.get('llm.think'),
-            'query_flow_mode': self.config.get('llm.query_flow_mode', 'direct'),
+            "base_url": base_url,
+            "model": model,
+            "temperature": self.config.get("llm.temperature", 0.2),
+            "max_tokens": self.config.get("llm.max_tokens", 8192),
+            "context_window": self.config.get("llm.context_window", 8192),
+            "num_predict": self.config.get("llm.num_predict", 8192),
+            "top_p": self.config.get("llm.top_p", 0.9),
+            "top_k": self.config.get("llm.top_k", 40),
+            "repeat_penalty": self.config.get("llm.repeat_penalty", 1.1),
+            "mirostat": self.config.get("llm.mirostat", 0),
+            "mirostat_tau": self.config.get("llm.mirostat_tau", 5.0),
+            "mirostat_eta": self.config.get("llm.mirostat_eta", 0.1),
+            "seed": self.config.get("llm.seed"),
+            "stop": self.config.get("llm.stop", []),
+            "think": self.config.get("llm.think"),
+            "query_flow_mode": self.config.get("llm.query_flow_mode", "direct"),
         }
-        self.logger.info(f"LLM Config loaded: model={self._llm_config['model']}, "
-                        f"context_window={self._llm_config['context_window']}, "
-                        f"max_tokens={self._llm_config['max_tokens']}, "
-                        f"temperature={self._llm_config['temperature']}, "
-                        f"seed={self._llm_config['seed']}, "
-                        f"flow_mode={self._llm_config['query_flow_mode']}")
-        
+        self.logger.info(
+            f"LLM Config loaded: model={self._llm_config['model']}, "
+            f"context_window={self._llm_config['context_window']}, "
+            f"max_tokens={self._llm_config['max_tokens']}, "
+            f"temperature={self._llm_config['temperature']}, "
+            f"seed={self._llm_config['seed']}, "
+            f"flow_mode={self._llm_config['query_flow_mode']}"
+        )
+
         # Setup response saving
         self._setup_response_saving()
-        
+
         # Initialize query learner (may be disabled in config)
         self._setup_query_learner()
-        
+
         # Initialize tool calling adapter
         self._setup_tool_adapter()
-        
+
         # Initialize context query tool (if enabled)
         self._setup_context_query_tool()
-    
+
     def initialize(self) -> bool:
         """
         Initialize the SQL agent
-        
+
         Returns:
             True if initialization successful, False otherwise
         """
         try:
             self.logger.info("Initializing SQL Agent...")
             db_uri = self._langchain_db_uri()
-            
+
             # Create SQL Database instance with resilient engine settings
             # Use pool_pre_ping to avoid stale connections; pool_recycle to refresh periodically
             try:
@@ -459,17 +559,18 @@ CRITICAL OUTPUT CONTRACT (MUST FOLLOW):
             except TypeError:
                 # Fallback for older langchain versions without engine_args
                 self.db = SQLDatabase.from_uri(db_uri)
-            
+
             # Build context summary once at init time
             self.context_summary = self._build_context_summary()
             self.logger.info(f"Context summary built: {len(self.context_summary)} chars")
-            
+
             self.logger.info("SQL Agent initialized successfully")
             return True
-            
+
         except Exception as e:
             self.logger.error(f"Failed to initialize SQL Agent: {e}")
             import traceback
+
             self.logger.error(traceback.format_exc())
             return False
 
@@ -479,150 +580,170 @@ CRITICAL OUTPUT CONTRACT (MUST FOLLOW):
             return "mysql+pymysql://" + db_uri[len("mysql://") :]
         if db_uri.startswith("mariadb://"):
             return "mysql+pymysql://" + db_uri[len("mariadb://") :]
+        # SQLAlchemy/langchain expose no 'sqlite3' dialect and require an absolute
+        # sqlite:/// URI. The cloud_dog sqlite3://<path> and sqlite://<path> schemes
+        # (already supported by cloud_dog_db_compat for the context-build path) must
+        # be normalised here so the query-execution SQLDatabase also initialises for
+        # sqlite datasources; without this self.db stays None and self.db.run() raises
+        # "'NoneType' object has no attribute 'run'".
+        for scheme in ("sqlite3://", "sqlite://"):
+            if db_uri.startswith(scheme):
+                target = db_uri[len(scheme) :].strip()
+                if not target or target == ":memory:":
+                    return "sqlite://"
+                return "sqlite:///" + str(resolve_path(target))
         return db_uri
-    
+
     def _setup_response_saving(self):
         """Setup response saving folder if enabled"""
-        if self.config.get('query', {}).get('save_responses', False):
-            folder = self.config.get('query', {}).get('responses_folder', './query_responses')
+        if self.config.get("query", {}).get("save_responses", False):
+            folder = self.config.get("query", {}).get("responses_folder", "./query_responses")
             ensure_dir(str(folder))
-    
+
     def _setup_query_learner(self):
         """Initialize query learner if enabled in config"""
-        learning_config = self.config.get('learning', {})
-        self.learning_enabled = learning_config.get('enabled', False)
-        
+        learning_config = self.config.get("learning", {})
+        self.learning_enabled = learning_config.get("enabled", False)
+
         if self.learning_enabled:
-            cache_dir = learning_config.get('cache_dir') or self.config.get('learning.cache_dir') or self.config.get('app.cachefolder')
+            cache_dir = (
+                learning_config.get("cache_dir")
+                or self.config.get("learning.cache_dir")
+                or self.config.get("app.cachefolder")
+            )
             if not cache_dir:
                 raise RuntimeError("learning.cache_dir/app.cachefolder not configured for query learner")
             cache_dir = ensure_dir(str(cache_dir))
-            max_size_mb = learning_config.get('max_size_mb', 5.0)
-            
-            self.query_learner = QueryLearner(
-                cache_dir=cache_dir,
-                max_size_mb=max_size_mb
-            )
+            max_size_mb = learning_config.get("max_size_mb", 5.0)
+
+            self.query_learner = QueryLearner(cache_dir=cache_dir, max_size_mb=max_size_mb)
             self.logger.info(f"Query learner initialized (ENABLED) - lessons: {cache_dir}/lessons.json")
         else:
             self.query_learner = None
             self.logger.info("Query learner DISABLED")
-    
+
     def _setup_tool_adapter(self):
         """Initialize tool calling adapter based on configuration"""
-        tool_format = self.config.get('llm.tool_calling_format', 'auto')
-        model_name = self.config.get('llm.model', '')
-        
-        self.tool_adapter = get_tool_adapter(
-            format_name=tool_format,
-            model_name=model_name,
-            logger=self.logger
+        tool_format = self.config.get("llm.tool_calling_format", "auto")
+        model_name = self.config.get("llm.model", "")
+
+        self.tool_adapter = get_tool_adapter(format_name=tool_format, model_name=model_name, logger=self.logger)
+
+        self.logger.info(
+            f"Tool adapter initialized: {self.tool_adapter.__class__.__name__} (format={tool_format}, model={model_name})"
         )
-        
-        self.logger.info(f"Tool adapter initialized: {self.tool_adapter.__class__.__name__} (format={tool_format}, model={model_name})")
-    
+
     def _setup_context_query_tool(self):
         """Initialize context query tool if enabled in config"""
-        context_tool_config = self.config.get('context_query_tool', {})
-        self.context_query_enabled = context_tool_config.get('enabled', False)
-        self.context_query_in_prompt = context_tool_config.get('include_in_system_prompt', True)
-        
+        context_tool_config = self.config.get("context_query_tool", {})
+        self.context_query_enabled = context_tool_config.get("enabled", False)
+        self.context_query_in_prompt = context_tool_config.get("include_in_system_prompt", True)
+
         if self.context_query_enabled:
             self.context_query_tool = ContextQueryTool(
                 logger=self.logger,
                 config=self.config,
+                context_data=self.context,
             )
             self.logger.info("Context query tool initialized (ENABLED)")
-            
+
             # Add tool description to system prompt if configured (using adapter format)
             if self.context_query_in_prompt and self.context_query_tool.context_data:
                 tool_desc = self._build_context_query_tool_description()
                 # Format tool description using the adapter
                 formatted_desc = self.tool_adapter.format_tool_in_prompt(tool_desc)
                 self.system_prompt = f"{self.system_prompt}\n\n{formatted_desc}"
-                self.logger.info(f"Context query tool description added to system prompt (format={self.tool_adapter.__class__.__name__})")
+                self.logger.info(
+                    f"Context query tool description added to system prompt (format={self.tool_adapter.__class__.__name__})"
+                )
         else:
             self.context_query_tool = None
             self.logger.info("Context query tool DISABLED")
-    
-    def _save_response(self, question: str, answer: str, sql: str = "", elapsed_time: float = 0, job_id: Optional[str] = None, guid: Optional[str] = None, format_applied: Optional[str] = None, system_prompt: str = "", system_context: str = "", combined_prompt: str = "", learned_context: str = "", thinking_with_tools: str = "", request_metadata: Optional[Dict[str, Any]] = None):
+
+    def _save_response(
+        self,
+        question: str,
+        answer: str,
+        sql: str = "",
+        elapsed_time: float = 0,
+        job_id: Optional[str] = None,
+        guid: Optional[str] = None,
+        format_applied: Optional[str] = None,
+        system_prompt: str = "",
+        system_context: str = "",
+        combined_prompt: str = "",
+        learned_context: str = "",
+        thinking_with_tools: str = "",
+        request_metadata: Optional[Dict[str, Any]] = None,
+    ):
         """Save query response to file with parsed sections and request metadata (Task 1.28)"""
         try:
-            if not self.config.get('query', {}).get('save_responses', False):
+            if not self.config.get("query", {}).get("save_responses", False):
                 return
-            
-            folder = self.config.get('query', {}).get('responses_folder', './query_responses')
+
+            folder = self.config.get("query", {}).get("responses_folder", "./query_responses")
             # Add job_id to filename if provided
             if job_id:
                 filename = f"response_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{job_id}.json"
             else:
                 filename = f"response_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
             filepath = resolve_path(filename, base=ensure_dir(str(folder)))
-            
+
             # Parse response into sections
             thinking = ""
             answer_text = ""
             explanation_after = ""
-            
-            # If thinking_with_tools provided (includes tool calls/responses), use it
+
+            # Private provider reasoning is never persisted. Retain only the final
+            # answer and execution artefacts needed for audit/retrieval.
             if thinking_with_tools:
-                thinking = thinking_with_tools
-                # Answer is whatever comes after [Query Result] if present
-                result_match = re.search(r'\[Query Result\]\s*\n(.*?)$', answer, re.DOTALL)
-                if result_match:
-                    answer_text = answer[result_match.start():].strip()
-                else:
-                    # If no query result and thinking_with_tools provided, the final answer is the LLM's conclusion
-                    answer_text = answer
+                answer_text = answer
             else:
                 # Original parsing logic (for cases without tool calls)
                 # Strategy: Find [Query Result] section which contains the actual data
-                result_match = re.search(r'\[Query Result\]\s*\n(.*?)$', answer, re.DOTALL)
+                result_match = re.search(r"\[Query Result\]\s*\n(.*?)$", answer, re.DOTALL)
                 if result_match:
                     # Everything before [Query Result] is thinking/SQL/explanation
-                    before_result = answer[:result_match.start()].strip()
+                    before_result = answer[: result_match.start()].strip()
                     # Everything from [Query Result] onwards is the answer
-                    answer_text = answer[result_match.start():].strip()
-                    
+                    answer_text = answer[result_match.start() :].strip()
+
                     # Split thinking from SQL
-                    sql_block_match = re.search(r'(```sql\s*\n.*?\n```|WITH\s+.*?;|SELECT\s+.*;)', 
-                                               before_result, re.DOTALL | re.IGNORECASE)
+                    sql_block_match = re.search(
+                        r"(```sql\s*\n.*?\n```|WITH\s+.*?;|SELECT\s+.*;)", before_result, re.DOTALL | re.IGNORECASE
+                    )
                     if sql_block_match:
                         # Get thinking (before SQL)
-                        thinking = before_result[:sql_block_match.start()].strip()
+                        thinking = before_result[: sql_block_match.start()].strip()
                         # Get explanation after SQL
-                        explanation_after = before_result[sql_block_match.end():].strip()
+                        explanation_after = before_result[sql_block_match.end() :].strip()
                         # Combined thinking + explanation for display
                         thinking = f"{thinking}\n\n{explanation_after}".strip() if explanation_after else thinking
                     else:
                         thinking = before_result
                 else:
                     # No query result found, try different parsing
-                    sql_block_match = re.search(r'(```.*?```|WITH\s+.*?;|SELECT\s+.*;)', 
-                                               answer, re.DOTALL | re.IGNORECASE)
+                    sql_block_match = re.search(
+                        r"(```.*?```|WITH\s+.*?;|SELECT\s+.*;)", answer, re.DOTALL | re.IGNORECASE
+                    )
                     if sql_block_match:
-                        thinking = answer[:sql_block_match.start()].strip()
-                        answer_text = answer[sql_block_match.end():].strip()
+                        thinking = answer[: sql_block_match.start()].strip()
+                        answer_text = answer[sql_block_match.end() :].strip()
                     else:
                         thinking = answer
                         answer_text = ""
-            
+
             response_data = {
                 "timestamp": datetime.now().isoformat(),
                 "job_id": job_id,
                 "guid": guid,
                 "question": question,
-                # Primary fields - COMPLETE (NO TRUNCATION)
-                "thinking": thinking,
+                # Public execution fields - COMPLETE (NO TRUNCATION)
                 "sql_query": sql if sql else "",
-                "answer": answer_text if answer_text else answer,  # Use full answer, fallback to answer if no parsing done
-                # Context information
-                "system_prompt": system_prompt,
-                "system_context": system_context,
-                "combined_prompt": combined_prompt,
-                "learned_context": learned_context,
+                "answer": answer_text
+                if answer_text
+                else answer,  # Use full answer, fallback to answer if no parsing done
                 # For quick lookups - truncated summaries
-                "thinking_preview": (thinking[:500] + "...") if len(thinking) > 500 else thinking,
                 "sql_preview": (sql[:300] + "...") if len(sql) > 300 else sql,
                 "answer_preview": (answer_text[:500] + "...") if len(answer_text) > 500 else answer_text,
                 # Metadata
@@ -631,21 +752,19 @@ CRITICAL OUTPUT CONTRACT (MUST FOLLOW):
                 "output_tokens": self._query_progress.output_tokens,
                 "processing_time_seconds": elapsed_time,
                 # Request metadata (Task 1.28)
-                "request_source": request_metadata.get('source') if request_metadata else None,
-                "request_ip": request_metadata.get('client_ip') if request_metadata else None,
-                "request_auth_method": request_metadata.get('auth_method') if request_metadata else None,
-                "request_auth_identity": request_metadata.get('auth_identity') if request_metadata else None,
-                "request_user_agent": request_metadata.get('user_agent') if request_metadata else None,
-                # Raw complete response
-                "raw_response": answer
+                "request_source": request_metadata.get("source") if request_metadata else None,
+                "request_ip": request_metadata.get("client_ip") if request_metadata else None,
+                "request_auth_method": request_metadata.get("auth_method") if request_metadata else None,
+                "request_auth_identity": request_metadata.get("auth_identity") if request_metadata else None,
+                "request_user_agent": request_metadata.get("user_agent") if request_metadata else None,
             }
-            
+
             # Add format_applied if provided
             if format_applied:
                 response_data["format_applied"] = format_applied
-            
+
             write_json(filepath, response_data)
-            
+
             if job_id:
                 self.logger.info(f"[{job_id}] Response saved to {filepath}")
             else:
@@ -655,21 +774,21 @@ CRITICAL OUTPUT CONTRACT (MUST FOLLOW):
                 self.logger.warning(f"[{job_id}] Failed to save response: {e}")
             else:
                 self.logger.warning(f"Failed to save response: {e}")
-    
+
     def _log_response(self, question: str, answer: str, job_id: Optional[str] = None):
         """Log response to file with proper formatting (quoted, newlines removed)"""
         try:
-            if not self.config.get('query', {}).get('log_response', True):
+            if not self.config.get("query", {}).get("log_response", True):
                 return
-            
-            max_chars = self.config.get('query', {}).get('response_log_max_chars', 1000)
-            
+
+            max_chars = self.config.get("query", {}).get("response_log_max_chars", 1000)
+
             # Clean up answer: remove newlines, quotes, etc for clean log entry
-            clean_answer = answer.replace('\n', ' ').replace('\r', ' ').replace('"', '\\"')
+            clean_answer = answer.replace("\n", " ").replace("\r", " ").replace('"', '\\"')
             truncated = clean_answer[:max_chars] if clean_answer else ""
             if len(clean_answer) > max_chars:
                 truncated += f"... (truncated, total {len(answer)} chars)"
-            
+
             # Log in proper format with job_id if provided
             if job_id:
                 self.logger.info(f'[{job_id}] query="{question[:80]}" answer="{truncated}"')
@@ -680,38 +799,51 @@ CRITICAL OUTPUT CONTRACT (MUST FOLLOW):
                 self.logger.warning(f"[{job_id}] Failed to log response: {e}")
             else:
                 self.logger.warning(f"Failed to log response: {e}")
-    
-    def update_response_file_with_format(self, job_id: str, formatted_answer: str, format_applied: str, thinking: str, sql_query: str, question: str, elapsed_time: float, guid: Optional[str] = None):
+
+    def update_response_file_with_format(
+        self,
+        job_id: str,
+        formatted_answer: str,
+        format_applied: str,
+        thinking: str,
+        sql_query: str,
+        question: str,
+        elapsed_time: float,
+        guid: Optional[str] = None,
+    ):
         """Update response file with formatted answer and format_applied field"""
         try:
-            folder = self.config.get('query', {}).get('responses_folder', './query_responses')
-            
+            folder = self.config.get("query", {}).get("responses_folder", "./query_responses")
+
             # Find the response file for this job
             response_dir = ensure_dir(str(folder))
             response_files = [
-                path for path in list_dir(response_dir)
+                path
+                for path in list_dir(response_dir)
                 if path.rsplit("/", 1)[-1].startswith("response_") and path.endswith(f"_{job_id}.json")
             ]
-            
+
             if not response_files:
                 if job_id:
                     self.logger.warning(f"[{job_id}] No response file found to update")
                 return
-            
+
             filepath = response_files[0]  # Get the first (should be only one)
-            
+
             # Read existing response file
             response_data = read_json(filepath)
-            
+
             # Update with formatted answer and format info
-            response_data['answer'] = formatted_answer
-            response_data['format_applied'] = format_applied
+            response_data["answer"] = formatted_answer
+            response_data["format_applied"] = format_applied
             # Also update the preview
-            response_data['answer_preview'] = (formatted_answer[:500] + "...") if len(formatted_answer) > 500 else formatted_answer
-            
+            response_data["answer_preview"] = (
+                (formatted_answer[:500] + "...") if len(formatted_answer) > 500 else formatted_answer
+            )
+
             # Write updated response
             write_json(filepath, response_data)
-            
+
             if job_id:
                 self.logger.info(f"[{job_id}] Response file updated with format: {format_applied}")
         except Exception as e:
@@ -719,48 +851,51 @@ CRITICAL OUTPUT CONTRACT (MUST FOLLOW):
                 self.logger.warning(f"[{job_id}] Failed to update response file: {e}")
             else:
                 self.logger.warning(f"Failed to update response file: {e}")
-    
+
     @classmethod
     def get_query_status(cls) -> Dict[str, Any]:
         """Get current query status"""
         return cls._query_progress.get_status()
-    
+
     @classmethod
     def stop_current_query(cls):
         """Stop the current query"""
         cls._query_progress.stop()
-    
+
     def _update_progress(self, message: str, job_id: Optional[str] = None, job_manager: Optional[JobManager] = None):
         """Update query progress - log EVERY update"""
         self._query_progress.update(message)
-        
+
         # Also update JobManager if provided
         if job_id and job_manager:
             job_manager.update_progress(job_id, message)
-        
-        elapsed = (datetime.now() - self._query_progress.start_time).total_seconds() if self._query_progress.start_time else 0
+
+        elapsed = (
+            (datetime.now() - self._query_progress.start_time).total_seconds() if self._query_progress.start_time else 0
+        )
         # Use configured interval for logging frequency
-        interval = self.config.get('query', {}).get('progress_log_interval', 10)
+        interval = self.config.get("query", {}).get("progress_log_interval", 10)
         if int(elapsed) % interval == 0 or int(elapsed) <= 1:
             # Always log immediately and then every N seconds
             if job_id:
                 self.logger.info(f"[{job_id}] [PROGRESS] {message} | Elapsed: {int(elapsed)}s")
             else:
                 self.logger.info(f"[PROGRESS] {message} | Elapsed: {int(elapsed)}s")
-    
+
     def _build_context_summary(self) -> str:
         """
         Build a RICH summary of database context for the agent (called once at init)
         Enhanced to utilize full context window (32K tokens)
-        
+
         Tries to load the system context summary first (LLM-refined), falls back to building from in-memory context data
-        
+
         Returns:
             Context summary string
         """
         # Try to load system context summary first (ONLY via ContextStore)
         try:
             from src.context.context_store import get_default_store
+
             store = get_default_store()
             content = store.get_system_context_text()
             if content:
@@ -768,86 +903,86 @@ CRITICAL OUTPUT CONTRACT (MUST FOLLOW):
                 return content
         except Exception as e:
             self.logger.warning(f"Failed to load system context summary via ContextStore: {e} - building from context")
-        
+
         # Fallback: build from in-memory context data
         lines = ["=" * 80]
         lines.append("DATABASE SCHEMA - COMPLETE REFERENCE")
         lines.append("=" * 80)
-        
-        if self.context.get('metadata_text'):
+
+        if self.context.get("metadata_text"):
             lines.append(f"\nDatabase: {self.context['metadata_text']}")
-        
+
         # Handle both dict and list formats
-        tables = self.context.get('tables', {})
+        tables = self.context.get("tables", {})
         if isinstance(tables, list):
             # New format: list of table objects
             lines.append(f"\nTotal Tables: {len(tables)}\n")
-            
+
             for table_obj in tables:
-                table_name = table_obj.get('name', 'unknown')
-                schema = table_obj.get('schema', {})
-                columns = schema.get('columns', [])
-                
-                lines.append(f"\n{'='*80}")
+                table_name = table_obj.get("name", "unknown")
+                schema = table_obj.get("schema", {})
+                columns = schema.get("columns", [])
+
+                lines.append(f"\n{'=' * 80}")
                 lines.append(f"TABLE: {table_name}")
-                lines.append(f"{'='*80}")
+                lines.append(f"{'=' * 80}")
                 lines.append(f"Columns: {len(columns)}")
-                
+
                 # List all columns with types
                 for col in columns:
                     # Handle both dict and string formats
                     if isinstance(col, dict):
-                        col_name = col.get('name', 'unknown')
-                        col_type = col.get('type', 'unknown')
-                        nullable = "NULL" if col.get('nullable', True) else "NOT NULL"
+                        col_name = col.get("name", "unknown")
+                        col_type = col.get("type", "unknown")
+                        nullable = "NULL" if col.get("nullable", True) else "NOT NULL"
                         lines.append(f"  - {col_name}: {col_type} {nullable}")
                     else:
                         # Column is a string (column name only)
                         lines.append(f"  - {col}")
-                
+
                 # Add sample data if available
-                if 'sample_data' in table_obj:
-                    samples = table_obj['sample_data'][:3]  # First 3 rows
+                if "sample_data" in table_obj:
+                    samples = table_obj["sample_data"][:3]  # First 3 rows
                     if samples:
                         lines.append(f"\n  Sample Data (first {len(samples)} rows):")
                         for i, row in enumerate(samples, 1):
                             lines.append(f"    Row {i}: {row}")
-        
+
         elif isinstance(tables, dict):
             # Old format: dict of table_name -> table_info
             lines.append(f"\nTotal Tables: {len(tables)}\n")
-            
+
             for table_name, table_info in tables.items():
-                columns = table_info.get('columns', {})
-                
-                lines.append(f"\n{'='*80}")
+                columns = table_info.get("columns", {})
+
+                lines.append(f"\n{'=' * 80}")
                 lines.append(f"TABLE: {table_name}")
-                lines.append(f"{'='*80}")
+                lines.append(f"{'=' * 80}")
                 lines.append(f"Columns: {len(columns)}")
-                
+
                 for col_name, col_info in columns.items():
-                    col_type = col_info.get('type', 'unknown')
+                    col_type = col_info.get("type", "unknown")
                     lines.append(f"  - {col_name}: {col_type}")
-        
+
         # Add common columns for JOIN hints
-        common_cols = self.context.get('common_columns', {})
+        common_cols = self.context.get("common_columns", {})
         if common_cols:
-            lines.append(f"\n{'='*80}")
+            lines.append(f"\n{'=' * 80}")
             lines.append("COMMON JOIN COLUMNS")
-            lines.append(f"{'='*80}")
+            lines.append(f"{'=' * 80}")
             for col, table_list in list(common_cols.items())[:10]:
                 lines.append(f"  {col}: found in {', '.join(table_list)}")
-        
-        lines.append(f"\n{'='*80}\n")
-        
-        summary = '\n'.join(lines)
-        self.logger.info(f"Built RICH context summary: {len(summary)} chars, ~{len(summary)//4} tokens")
+
+        lines.append(f"\n{'=' * 80}\n")
+
+        summary = "\n".join(lines)
+        self.logger.info(f"Built RICH context summary: {len(summary)} chars, ~{len(summary) // 4} tokens")
         return summary
-    
+
     def _build_context_query_tool_description(self) -> str:
         """
         Build description of context query tool for system prompt
-        
+
         Returns:
             Tool description string
         """
@@ -894,58 +1029,60 @@ The context query result will be provided to you, and then you can proceed with 
 - Use it to discover which tables contain the data the user is asking about
 - Do not guess table/field names - query the context first!
 """
-    
-    def _detect_and_execute_context_queries(self, llm_response: str, job_id: Optional[str] = None) -> tuple[str, List[str]]:
+
+    def _detect_and_execute_context_queries(
+        self, llm_response: str, job_id: Optional[str] = None
+    ) -> tuple[str, List[str]]:
         """
         Detect and execute any context queries in the LLM response
-        
+
         Args:
             llm_response: The LLM's response text
             job_id: Job ID for logging
-            
+
         Returns:
             Tuple of (modified_response, list of context query results)
         """
         if not self.context_query_enabled or not self.context_query_tool:
             return llm_response, []
-        
+
         context_results = []
         modified_response = llm_response
-        
+
         # Look for CONTEXT_QUERY: {...} patterns
-        pattern = r'CONTEXT_QUERY:\s*(\{[^}]+\})'
+        pattern = r"CONTEXT_QUERY:\s*(\{[^}]+\})"
         matches = re.findall(pattern, llm_response, re.MULTILINE)
-        
+
         if matches:
             if job_id:
                 self.logger.info(f"[{job_id}] Found {len(matches)} context query request(s)")
             else:
                 self.logger.info(f"Found {len(matches)} context query request(s)")
-            
+
             for match in matches:
                 try:
                     # Parse JSON parameters
                     params = json.loads(match)
-                    query_type = params.get('query_type')
-                    table_name = params.get('table_name')
-                    search_term = params.get('search_term')
-                    
+                    query_type = params.get("query_type")
+                    table_name = params.get("table_name")
+                    search_term = params.get("search_term")
+
                     if job_id:
-                        self.logger.info(f"[{job_id}] Executing context query: type={query_type}, table={table_name}, search={search_term}")
-                    
+                        self.logger.info(
+                            f"[{job_id}] Executing context query: type={query_type}, table={table_name}, search={search_term}"
+                        )
+
                     # Execute context query
                     if job_id:
                         self.logger.debug(f"[{job_id}]  CONTEXT_QUERY TOOL CALL:")
                         self.logger.debug(f"[{job_id}]   query_type: {query_type}")
                         self.logger.debug(f"[{job_id}]   table_name: {table_name}")
                         self.logger.debug(f"[{job_id}]   search_term: {search_term}")
-                    
+
                     result = self.context_query_tool.query_context(
-                        query_type=query_type,
-                        table_name=table_name,
-                        search_term=search_term
+                        query_type=query_type, table_name=table_name, search_term=search_term
                     )
-                    
+
                     if job_id:
                         self.logger.debug(f"[{job_id}]  CONTEXT_QUERY TOOL RESULT:")
                         self.logger.debug(f"[{job_id}]   Result length: {len(result)} chars")
@@ -955,17 +1092,17 @@ The context query result will be provided to you, and then you can proceed with 
                         else:
                             self.logger.debug(f"[{job_id}]   Result (first 500): {result[:500]}")
                             self.logger.debug(f"[{job_id}]   Result (last 500): {result[-500:]}")
-                    
+
                     context_results.append(result)
-                    
+
                     # Replace the CONTEXT_QUERY with the result in the response
                     query_marker = f"CONTEXT_QUERY: {match}"
                     replacement = f"CONTEXT_QUERY_RESULT:\n{result}\n"
                     modified_response = modified_response.replace(query_marker, replacement)
-                    
+
                     if job_id:
                         self.logger.info(f"[{job_id}] Context query result: {len(result)} chars")
-                
+
                 except json.JSONDecodeError as e:
                     if job_id:
                         self.logger.error(f"[{job_id}] Failed to parse context query JSON: {e}")
@@ -976,65 +1113,69 @@ The context query result will be provided to you, and then you can proceed with 
                         self.logger.error(f"[{job_id}] Error executing context query: {e}")
                     else:
                         self.logger.error(f"Error executing context query: {e}")
-        
+
         return modified_response, context_results
-    
-    def _auto_inject_field_details(self, llm_response: str, context_results: List[str], job_id: Optional[str] = None) -> tuple[str, List[str]]:
+
+    def _auto_inject_field_details(
+        self, llm_response: str, context_results: List[str], job_id: Optional[str] = None
+    ) -> tuple[str, List[str]]:
         """
         Automatically call field_details for any tables found in search_keywords results
         This ensures the LLM always has exact column names before generating SQL
-        
+
         Args:
             llm_response: The LLM's response with context query results
             context_results: List of context query results
             job_id: Job ID for logging
-            
+
         Returns:
             Tuple of (modified_response with field_details, updated context_results)
         """
         if not self.context_query_enabled or not self.context_query_tool:
             return llm_response, context_results
-        
+
         # Extract table names from search_keywords results
         tables_found = []
         for result in context_results:
             # Look for "Table: table_name" patterns in search results
-            table_matches = re.findall(r'Table:\s+([a-z_0-9]+)', result, re.IGNORECASE)
+            table_matches = re.findall(r"Table:\s+([a-z_0-9]+)", result, re.IGNORECASE)
             tables_found.extend(table_matches)
-        
+
         if not tables_found:
             return llm_response, context_results
-        
+
         # Remove duplicates while preserving order
         tables_found = list(dict.fromkeys(tables_found))
-        
+
         if job_id:
-            self.logger.info(f"[{job_id}]  AUTO-INJECTING field_details for {len(tables_found)} table(s): {', '.join(tables_found)}")
+            self.logger.info(
+                f"[{job_id}]  AUTO-INJECTING field_details for {len(tables_found)} table(s): {', '.join(tables_found)}"
+            )
         else:
-            self.logger.info(f" AUTO-INJECTING field_details for {len(tables_found)} table(s): {', '.join(tables_found)}")
-        
+            self.logger.info(
+                f" AUTO-INJECTING field_details for {len(tables_found)} table(s): {', '.join(tables_found)}"
+            )
+
         # Call field_details for each table
         auto_injected_results = []
         modified_response = llm_response
-        
+
         for table_name in tables_found:
             try:
                 if job_id:
                     self.logger.debug(f"[{job_id}]  AUTO-CALL field_details('{table_name}')")
-                
+
                 result = self.context_query_tool.query_context(
-                    query_type="field_details",
-                    table_name=table_name,
-                    search_term=None
+                    query_type="field_details", table_name=table_name, search_term=None
                 )
-                
+
                 if job_id:
                     self.logger.debug(f"[{job_id}]  AUTO-RESULT length: {len(result)} chars")
                     if len(result) <= 1000:
                         self.logger.debug(f"[{job_id}]  AUTO-RESULT: {result}")
-                
+
                 auto_injected_results.append(result)
-                
+
                 # Add to modified response with clear marker
                 injection_notice = f"""
 
@@ -1048,19 +1189,21 @@ TABLE: {table_name}
 
 """
                 modified_response += injection_notice
-                
+
                 if job_id:
-                    self.logger.info(f"[{job_id}]  AUTO-INJECTED field_details for '{table_name}' ({len(result)} chars)")
-                
+                    self.logger.info(
+                        f"[{job_id}]  AUTO-INJECTED field_details for '{table_name}' ({len(result)} chars)"
+                    )
+
             except Exception as e:
                 if job_id:
                     self.logger.error(f"[{job_id}]  AUTO-INJECTION FAILED for '{table_name}': {e}")
                 else:
                     self.logger.error(f" AUTO-INJECTION FAILED for '{table_name}': {e}")
-        
+
         # Update context results
         updated_results = context_results + auto_injected_results
-        
+
         return modified_response, updated_results
 
     def _select_best_table_match(self, search_term: str, table_matches: List[str]) -> Optional[str]:
@@ -1074,10 +1217,7 @@ TABLE: {table_name}
         if not search_term:
             return table_matches[0]
 
-        tokens = [
-            token for token in re.findall(r"[a-z0-9]+", search_term.lower())
-            if len(token) >= 3
-        ]
+        tokens = [token for token in re.findall(r"[a-z0-9]+", search_term.lower()) if len(token) >= 3]
         # Drop generic measurement terms (e.g., rate/percent) to avoid false matches.
         try:
             if self.context_query_tool and hasattr(self.context_query_tool, "measurement_terms_manager"):
@@ -1111,8 +1251,7 @@ TABLE: {table_name}
     def _generate_error_analysis(self, error: str, sql: str, job_id: str) -> str:
         """Generate error analysis and suggest corrections"""
         self.logger.info(f"[{job_id}] Generating error analysis for: {error[:100]}")
-        
-        
+
         # Build error analysis prompt
         analysis_prompt = f"""The following SQL query failed with an error:
 
@@ -1125,68 +1264,22 @@ Please analyze the error and suggest a corrected SQL query that will work proper
 {self.context_summary}
 
 Provide a corrected SQL query that addresses the error."""
-        
+
         try:
             # Use per-call timeout for structured phases (discovery/sql generation).
             # This keeps Phase 1 responsive and avoids test-timeout boundary races.
-            timeout = int(self.config.get('llm.timeout', self.config.get('llm.query_timeout', '240')))
-            response = self.llm_service.call_llm(
-                prompt=analysis_prompt,
-                timeout=timeout,
-                temperature=0.0,
-                stream=False
-            )
+            timeout = int(self.config.get("llm.timeout", self.config.get("llm.query_timeout", "240")))
+            response = self.llm_service.call_llm(prompt=analysis_prompt, timeout=timeout, temperature=0.0, stream=False)
             return response
         except Exception as e:
             self.logger.warning(f"[{job_id}] Error analysis generation failed: {e}")
-        
+
         return ""
-    
+
     def _extract_json_from_response(self, text: str) -> Optional[dict]:
-        """
-        Extract JSON from LLM response that might contain markdown or prose
-        
-        Args:
-            text: Raw LLM response
-            
-        Returns:
-            Parsed JSON dict or None if extraction fails
-        """
-        import json
-        import re
-        
-        # Try extracting from ```json code block
-        json_block_match = re.search(r'```json\s*\n(.*?)```', text, re.DOTALL)
-        if json_block_match:
-            try:
-                return json.loads(json_block_match.group(1).strip())
-            except json.JSONDecodeError:
-                pass
-        
-        # Try extracting from ``` code block
-        code_block_match = re.search(r'```\s*\n(.*?)```', text, re.DOTALL)
-        if code_block_match:
-            try:
-                return json.loads(code_block_match.group(1).strip())
-            except json.JSONDecodeError:
-                pass
-        
-        # Try parsing the entire text as JSON
-        try:
-            return json.loads(text.strip())
-        except json.JSONDecodeError:
-            pass
-        
-        # Try finding JSON object {...} in text
-        json_match = re.search(r'\{.*\}', text, re.DOTALL)
-        if json_match:
-            try:
-                return json.loads(json_match.group(0))
-            except json.JSONDecodeError:
-                pass
-        
-        return None
-    
+        """Delegate non-greedy JSON extraction to the shared platform contract."""
+        return extract_json(str(text or ""))
+
     def _autofix_join_keys(self, sql: str, job_id: Optional[str] = None, sql_error: Optional[str] = None):
         """
         Best-effort, data-driven SQL rewrite to fix common join key/type issues:
@@ -1195,27 +1288,29 @@ Provide a corrected SQL query that addresses the error."""
         Returns: (rewritten_sql, changed_flag)
         """
         import re
+
         changed = False
         # Build table->columns and types from context
         table_columns = {}
         table_col_types = {}
         # Entity column detection (code-like vs name-like) from schema
         entity_info = {}  # table -> {code_cols:set, name_cols:set, pref_code:str|None, pref_name:str|None}
+
         def _ingest_context_tables(ctx) -> None:
-            tables = ctx.get('tables', {}) if isinstance(ctx, dict) else {}
+            tables = ctx.get("tables", {}) if isinstance(ctx, dict) else {}
             iter_tables = tables.values() if isinstance(tables, dict) else (tables if isinstance(tables, list) else [])
             for t in iter_tables:
-                name = t.get('name') or t.get('table') or t.get('id')
+                name = t.get("name") or t.get("table") or t.get("id")
                 if not name:
                     continue
                 cols = table_columns.setdefault(name, set())
-                schema = t.get('schema', {}).get('columns', {})
+                schema = t.get("schema", {}).get("columns", {})
                 if isinstance(schema, dict):
                     for col_name, meta in schema.items():
                         cols.add(col_name)
-                        ctype = ''
+                        ctype = ""
                         if isinstance(meta, dict):
-                            ctype = str(meta.get('type', ''))
+                            ctype = str(meta.get("type", ""))
                         table_col_types[(name, col_name)] = ctype.upper()
                 # Classify entity columns
                 # Dynamic detection of entity identifier columns (no hardcoded field names - works with any dataset)
@@ -1226,10 +1321,10 @@ Provide a corrected SQL query that addresses the error."""
                 pref_code = sorted(code_cols)[0] if code_cols else None
                 pref_name = sorted(name_cols)[0] if name_cols else None
                 entity_info[name] = {
-                    'code_cols': code_cols,
-                    'name_cols': name_cols,
-                    'pref_code': pref_code,
-                    'pref_name': pref_name,
+                    "code_cols": code_cols,
+                    "name_cols": name_cols,
+                    "pref_code": pref_code,
+                    "pref_name": pref_name,
                 }
 
         try:
@@ -1277,8 +1372,17 @@ Provide a corrected SQL query that addresses the error."""
             if not cols:
                 return None
             skip = {
-                "id", "idx", "row_index", "year", "country", "country_name",
-                "country_code", "iso_code", "rank", "ranking", "name",
+                "id",
+                "idx",
+                "row_index",
+                "year",
+                "country",
+                "country_name",
+                "country_code",
+                "iso_code",
+                "rank",
+                "ranking",
+                "name",
             }
             metric_tokens = ("score", "index", "value", "rating", "rate", "ratio", "percentage", "perception")
 
@@ -1290,7 +1394,11 @@ Provide a corrected SQL query that addresses the error."""
             if len(token_hits) == 1:
                 return token_hits[0]
 
-            preferred = [c for c in token_hits if any(tok in str(c).lower() for tok in ("score", "index", "perception", "rating"))]
+            preferred = [
+                c
+                for c in token_hits
+                if any(tok in str(c).lower() for tok in ("score", "index", "perception", "rating"))
+            ]
             if len(preferred) == 1:
                 return preferred[0]
 
@@ -1313,6 +1421,7 @@ Provide a corrected SQL query that addresses the error."""
                         else:
                             try:
                                 import difflib
+
                                 close = difflib.get_close_matches(missing_col, list(table_cols), n=1, cutoff=0.72)
                                 replacement = close[0] if close else None
                             except Exception:
@@ -1341,25 +1450,26 @@ Provide a corrected SQL query that addresses the error."""
                 return m.group(0)
             info1 = entity_info.get(t1, {})
             info2 = entity_info.get(t2, {})
-            code1 = info1.get('pref_code')
-            code2 = info2.get('pref_code')
-            name1s = info1.get('name_cols', set())
-            name2s = info2.get('name_cols', set())
-            code1s = info1.get('code_cols', set())
-            code2s = info2.get('code_cols', set())
+            code1 = info1.get("pref_code")
+            code2 = info2.get("pref_code")
+            name1s = info1.get("name_cols", set())
+            name2s = info2.get("name_cols", set())
+            code1s = info1.get("code_cols", set())
+            code2s = info2.get("code_cols", set())
             # If both have a preferred code and at least one side uses a name/entity, switch to code=code
             if code1 and code2:
                 c1_l = str(c1).lower()
                 c2_l = str(c2).lower()
-                if (
-                    (c1 in name1s or c1 in code1s or c1_l in surrogate_entity_cols)
-                    and (c2 in name2s or c2 in code2s or c2_l in surrogate_entity_cols)
+                if (c1 in name1s or c1 in code1s or c1_l in surrogate_entity_cols) and (
+                    c2 in name2s or c2 in code2s or c2_l in surrogate_entity_cols
                 ):
                     changed = True
                     return f"{a1}.{code1} = {a2}.{code2}"
             return m.group(0)
+
         s = re.sub(r"\b([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\s*=\s*([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\b", repl_entity_eq, s)
         sql2 = s
+
         # Normalise mixed joins like alias1.country = alias2.iso_code to iso_code=iso_code when possible
         def repl_mixed_left(m):
             nonlocal changed
@@ -1373,15 +1483,19 @@ Provide a corrected SQL query that addresses the error."""
             cols2 = table_columns.get(t2, set())
             # Dynamic entity identifier detection (no hardcoded field names - works with any dataset)
             # Check if both tables have common entity identifier columns
-            entity_patterns = ['_code', '_id', 'code', 'identifier']
-            common_entity_cols = [c for c in cols1 if any(pattern in c.lower() for pattern in entity_patterns) and c in cols2]
+            entity_patterns = ["_code", "_id", "code", "identifier"]
+            common_entity_cols = [
+                c for c in cols1 if any(pattern in c.lower() for pattern in entity_patterns) and c in cols2
+            ]
             if common_entity_cols:
                 changed = True
                 # Use the first common entity identifier column found (dynamic, not hardcoded)
                 entity_col = common_entity_cols[0]
                 return f"{a1}.{entity_col} = {a2}.{entity_col}"
             return m.group(0)
+
         sql2 = re.sub(r"\b([a-zA-Z0-9_]+)\.country\s*=\s*([a-zA-Z0-9_]+)\.iso_code\b", repl_mixed_left, sql2)
+
         def repl_mixed_right(m):
             nonlocal changed
             a1 = m.group(1)
@@ -1394,38 +1508,44 @@ Provide a corrected SQL query that addresses the error."""
             cols2 = table_columns.get(t2, set())
             # Dynamic entity identifier detection (no hardcoded field names - works with any dataset)
             # Check if both tables have common entity identifier columns
-            entity_patterns = ['_code', '_id', 'code', 'identifier']
-            common_entity_cols = [c for c in cols1 if any(pattern in c.lower() for pattern in entity_patterns) and c in cols2]
+            entity_patterns = ["_code", "_id", "code", "identifier"]
+            common_entity_cols = [
+                c for c in cols1 if any(pattern in c.lower() for pattern in entity_patterns) and c in cols2
+            ]
             if common_entity_cols:
                 changed = True
                 # Use the first common entity identifier column found (dynamic, not hardcoded)
                 entity_col = common_entity_cols[0]
                 return f"{a1}.{entity_col} = {a2}.{entity_col}"
             return m.group(0)
+
         sql2 = re.sub(r"\b([a-zA-Z0-9_]+)\.iso_code\s*=\s*([a-zA-Z0-9_]+)\.country\b", repl_mixed_right, sql2)
+
         # Cast year where mismatch
         def is_varchar(t):
-            t = t or ''
-            return ('CHAR' in t) or ('TEXT' in t)
+            t = t or ""
+            return ("CHAR" in t) or ("TEXT" in t)
+
         def is_numeric(t):
-            t = t or ''
-            return ('INT' in t) or ('DECIMAL' in t) or ('NUMERIC' in t)
+            t = t or ""
+            return ("INT" in t) or ("DECIMAL" in t) or ("NUMERIC" in t)
+
         def repl_year(m):
             nonlocal changed
             lhs = m.group(1)
             rhs = m.group(2)
             try:
-                la, lc = lhs.split('.')
-                ra, rc = rhs.split('.')
+                la, lc = lhs.split(".")
+                ra, rc = rhs.split(".")
             except ValueError:
                 return m.group(0)
             lt = alias_to_table.get(la)
             rt = alias_to_table.get(ra)
             if not lt or not rt:
                 return m.group(0)
-            ltype = table_col_types.get((lt, lc), '')
-            rtype = table_col_types.get((rt, rc), '')
-            if lc.lower() == 'year' and rc.lower() == 'year':
+            ltype = table_col_types.get((lt, lc), "")
+            rtype = table_col_types.get((rt, rc), "")
+            if lc.lower() == "year" and rc.lower() == "year":
                 if is_varchar(ltype) and is_numeric(rtype):
                     changed = True
                     return f"CAST({lhs} AS UNSIGNED) = {rhs}"
@@ -1433,6 +1553,7 @@ Provide a corrected SQL query that addresses the error."""
                     changed = True
                     return f"{lhs} = CAST({rhs} AS UNSIGNED)"
             return m.group(0)
+
         sql3 = re.sub(r"\b([a-zA-Z0-9_]+\.year)\s*=\s*([a-zA-Z0-9_]+\.year)\b", repl_year, sql2)
         if changed and job_id:
             self.logger.info(f"[{job_id}] Auto-fixed join keys/types in SQL")
@@ -1443,35 +1564,36 @@ Provide a corrected SQL query that addresses the error."""
         """
         TEMPORARILY DISABLED: Context-driven relaxation of cross-table temporal equality joins.
         - Detect likely temporal columns from schema (type hints and names)
-        - If the query uses per-table MAX(temporal) filters or temporal GROUP BY/ORDER BY, 
+        - If the query uses per-table MAX(temporal) filters or temporal GROUP BY/ORDER BY,
           remove cross-table equalities between temporal columns and convert JOIN → LEFT JOIN.
         Returns: (rewritten_sql, changed_flag)
-        
+
         DISABLED FOR TESTING: Always return original SQL to preserve temporal alignment
         """
         # Temporarily disabled to fix AT1.2fr temporal alignment issue
         return sql, False
         import re
+
         changed = False
         s = sql
         # Build schema maps
         table_columns: Dict[str, set] = {}
         table_col_types: Dict[tuple, str] = {}
         try:
-            tables = self.context.get('tables', {}) if isinstance(self.context, dict) else {}
+            tables = self.context.get("tables", {}) if isinstance(self.context, dict) else {}
             iter_tables = tables.values() if isinstance(tables, dict) else (tables if isinstance(tables, list) else [])
             for t in iter_tables:
-                tname = t.get('name') or t.get('table') or t.get('id')
+                tname = t.get("name") or t.get("table") or t.get("id")
                 if not tname:
                     continue
                 cols = set()
-                schema = t.get('schema', {}).get('columns', {})
+                schema = t.get("schema", {}).get("columns", {})
                 if isinstance(schema, dict):
                     for col_name, meta in schema.items():
                         cols.add(col_name)
-                        ctype = ''
+                        ctype = ""
                         if isinstance(meta, dict):
-                            ctype = str(meta.get('type', ''))
+                            ctype = str(meta.get("type", ""))
                         table_col_types[(tname, col_name)] = ctype.upper()
                 table_columns[tname] = cols
         except Exception:
@@ -1484,8 +1606,8 @@ Provide a corrected SQL query that addresses the error."""
             alias_to_table[m.group(2)] = m.group(1)
 
         def is_temporal(table: str, col: str) -> bool:
-            name = (col or '').lower()
-            t = table_col_types.get((table, col), '')
+            name = (col or "").lower()
+            t = table_col_types.get((table, col), "")
             if any(k in t for k in ("DATE", "TIME", "TIMESTAMP", "DATETIME", "YEAR")):
                 return True
             # Name heuristics (context-driven, not hardcoded to one term)
@@ -1525,9 +1647,11 @@ Provide a corrected SQL query that addresses the error."""
                 changed = True
 
         if changed and job_id:
-            self.logger.info(f"[{job_id}] Relaxed cross-table temporal equality and converted to LEFT JOINs (context-driven)")
+            self.logger.info(
+                f"[{job_id}] Relaxed cross-table temporal equality and converted to LEFT JOINs (context-driven)"
+            )
         return s, changed
-    
+
     # REMOVED: _apply_iso_filter_mapping function
     # This function was hardcoding field names ('iso_code', 'country_code', 'country') which violates
     # the requirement that NO field names should be hardcoded. The function was also not solving
@@ -1538,8 +1662,9 @@ Provide a corrected SQL query that addresses the error."""
     def _probe_sql_nonzero(self, candidate_sql: str) -> bool:
         """Quickly check if a candidate SQL would return at least one row."""
         import re
+
         try:
-            sql_no_semicolon = candidate_sql.strip().rstrip(';')
+            sql_no_semicolon = candidate_sql.strip().rstrip(";")
             probe = f"SELECT 1 FROM ( {sql_no_semicolon} ) AS _probe LIMIT 1"
             res = self.db.run(probe)
             s = str(res).strip()
@@ -1559,6 +1684,7 @@ Provide a corrected SQL query that addresses the error."""
         Dataset-agnostic: detects name-like columns via regex, does not hardcode table/column names.
         """
         import re
+
         try:
             s = sql.strip()
             # Use the *last* SELECT ... FROM span, which typically corresponds to the outer query
@@ -1653,6 +1779,7 @@ Provide a corrected SQL query that addresses the error."""
         comparison predicates, never LIMIT/TOP or other clauses.
         """
         import re
+
         try:
             if not question or not sql:
                 return sql
@@ -1696,9 +1823,23 @@ Provide a corrected SQL query that addresses the error."""
     def _extract_capitalised_entities(self, text: str) -> List[str]:
         candidates = re.findall(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\b", text or "")
         stop_words = {
-            "show", "compare", "list", "which", "what", "for", "return",
-            "latest", "year", "top", "bottom", "highest", "lowest",
-            "use", "filter", "join", "only"
+            "show",
+            "compare",
+            "list",
+            "which",
+            "what",
+            "for",
+            "return",
+            "latest",
+            "year",
+            "top",
+            "bottom",
+            "highest",
+            "lowest",
+            "use",
+            "filter",
+            "join",
+            "only",
         }
         result = []
         for c in candidates:
@@ -1796,9 +1937,7 @@ Provide a corrected SQL query that addresses the error."""
         except Exception:
             return sql
 
-    def _ensure_requested_nonzero_metric_filter(
-        self, question: str, sql: str, job_id: Optional[str] = None
-    ) -> str:
+    def _ensure_requested_nonzero_metric_filter(self, question: str, sql: str, job_id: Optional[str] = None) -> str:
         """
         Preserve explicit "exclude missing/zero" instructions for simple ranking queries.
 
@@ -1832,9 +1971,7 @@ Provide a corrected SQL query that addresses the error."""
             if not re.fullmatch(r"(?:[A-Za-z_][A-Za-z0-9_]*\.)?[A-Za-z_][A-Za-z0-9_]*", metric_expr):
                 return sql
 
-            has_nonnull = re.search(
-                rf"{re.escape(metric_expr)}\s+IS\s+NOT\s+NULL", s, flags=re.IGNORECASE
-            )
+            has_nonnull = re.search(rf"{re.escape(metric_expr)}\s+IS\s+NOT\s+NULL", s, flags=re.IGNORECASE)
             has_positive = re.search(rf"{re.escape(metric_expr)}\s*>\s*0", s, flags=re.IGNORECASE)
             if has_nonnull and has_positive:
                 return sql
@@ -1851,7 +1988,7 @@ Provide a corrected SQL query that addresses the error."""
             else:
                 split = re.search(r"\b(ORDER\s+BY|LIMIT)\b", s, flags=re.IGNORECASE)
                 if split:
-                    rewritten = f"{s[:split.start()].rstrip()} WHERE {predicate} {s[split.start():].lstrip()}"
+                    rewritten = f"{s[: split.start()].rstrip()} WHERE {predicate} {s[split.start() :].lstrip()}"
                 else:
                     rewritten = s.rstrip().rstrip(";") + f" WHERE {predicate};"
 
@@ -1860,7 +1997,6 @@ Provide a corrected SQL query that addresses the error."""
             return rewritten
         except Exception:
             return sql
-
 
     def _ensure_superlative_ordering(self, question: str, sql: str, job_id: Optional[str] = None) -> str:
         """
@@ -1912,9 +2048,7 @@ Provide a corrected SQL query that addresses the error."""
                 rewritten = sql.rstrip().rstrip(";") + f" ORDER BY {order_expr} {direction};"
 
             if rewritten != sql and job_id:
-                self.logger.info(
-                    f"[{job_id}] Added missing ORDER BY for superlative query ({direction})"
-                )
+                self.logger.info(f"[{job_id}] Added missing ORDER BY for superlative query ({direction})")
             return rewritten
         except Exception:
             return sql
@@ -1994,7 +2128,7 @@ Provide a corrected SQL query that addresses the error."""
                 else:
                     rewritten_clause = f"{clause} {direction}"
 
-                rewritten = sql[:order_match.start(2)] + rewritten_clause + sql[order_match.end(2):]
+                rewritten = sql[: order_match.start(2)] + rewritten_clause + sql[order_match.end(2) :]
                 if rewritten != sql and job_id:
                     self.logger.info(f"[{job_id}] Enforced corruption/CPI ordering semantics ({direction})")
                 return rewritten
@@ -2063,11 +2197,7 @@ Provide a corrected SQL query that addresses the error."""
             if current_limit >= target_limit:
                 return sql
 
-            rewritten = (
-                sql[:limit_match.start(1)]
-                + str(target_limit)
-                + sql[limit_match.end(1):]
-            )
+            rewritten = sql[: limit_match.start(1)] + str(target_limit) + sql[limit_match.end(1) :]
             if job_id:
                 self.logger.info(
                     f"[{job_id}] Expanded LIMIT from {current_limit} to {target_limit} for explicit country comparison"
@@ -2105,11 +2235,7 @@ Provide a corrected SQL query that addresses the error."""
                 if current_limit == requested_limit:
                     return sql
 
-                rewritten = (
-                    sql[:limit_match.start(1)]
-                    + str(requested_limit)
-                    + sql[limit_match.end(1):]
-                )
+                rewritten = sql[: limit_match.start(1)] + str(requested_limit) + sql[limit_match.end(1) :]
                 if job_id:
                     self.logger.info(
                         f"[{job_id}] Rewrote LIMIT from {current_limit} to {requested_limit} to match explicit user request"
@@ -2121,9 +2247,7 @@ Provide a corrected SQL query that addresses the error."""
 
             rewritten = sql.rstrip().rstrip(";") + f" LIMIT {requested_limit};"
             if job_id:
-                self.logger.info(
-                    f"[{job_id}] Added LIMIT {requested_limit} to match explicit user request"
-                )
+                self.logger.info(f"[{job_id}] Added LIMIT {requested_limit} to match explicit user request")
             return rewritten
         except Exception:
             return sql
@@ -2147,16 +2271,12 @@ Provide a corrected SQL query that addresses the error."""
                     return sql
                 alias = match.group(1)
                 table_ref = match.group(2)
-                table_label = table_ref.strip("`\"")
-                rewritten_parts.append(
-                    f"SELECT '{table_label}' AS table_name, COUNT(*) AS {alias} FROM {table_ref}"
-                )
+                table_label = table_ref.strip('`"')
+                rewritten_parts.append(f"SELECT '{table_label}' AS table_name, COUNT(*) AS {alias} FROM {table_ref}")
 
             rewritten = " UNION ALL ".join(rewritten_parts)
             if job_id:
-                self.logger.info(
-                    f"[{job_id}] Collapsed {len(parts)} COUNT(*) statements into a single UNION ALL query"
-                )
+                self.logger.info(f"[{job_id}] Collapsed {len(parts)} COUNT(*) statements into a single UNION ALL query")
             return rewritten
         except Exception:
             return sql
@@ -2283,9 +2403,7 @@ Provide a corrected SQL query that addresses the error."""
                 rewritten = rewritten[:insert_at] + fragment + rewritten[insert_at:]
 
             if rewritten != text and job_id:
-                self.logger.info(
-                    f"[{job_id}] Added aliases to {len(inserts)} unaliased derived table(s)"
-                )
+                self.logger.info(f"[{job_id}] Added aliases to {len(inserts)} unaliased derived table(s)")
             return rewritten
         except Exception:
             return sql
@@ -2446,8 +2564,7 @@ Provide a corrected SQL query that addresses the error."""
             alias_to_table.update(self._derived_table_alias_map(sql))
 
             referenced_aliases = {
-                match.group(1)
-                for match in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\b", sql)
+                match.group(1) for match in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\b", sql)
             }
             unresolved_aliases = sorted(alias for alias in referenced_aliases if alias not in alias_to_table)
             if not unresolved_aliases or not unaliased_tables:
@@ -2461,10 +2578,7 @@ Provide a corrected SQL query that addresses the error."""
                     table_name
                     for table_name in unaliased_tables
                     if table_name.lower() != alias_lower
-                    and (
-                        table_name.lower().startswith(f"{alias_lower}_")
-                        or table_name.lower().startswith(alias_lower)
-                    )
+                    and (table_name.lower().startswith(f"{alias_lower}_") or table_name.lower().startswith(alias_lower))
                 ]
                 if len(candidates) != 1:
                     continue
@@ -2508,7 +2622,11 @@ Provide a corrected SQL query that addresses the error."""
 
             def _ingest_context_tables(context_payload: Dict[str, Any]) -> None:
                 tables_payload = context_payload.get("tables", {}) if isinstance(context_payload, dict) else {}
-                iter_tables = tables_payload.values() if isinstance(tables_payload, dict) else (tables_payload if isinstance(tables_payload, list) else [])
+                iter_tables = (
+                    tables_payload.values()
+                    if isinstance(tables_payload, dict)
+                    else (tables_payload if isinstance(tables_payload, list) else [])
+                )
                 for table in iter_tables:
                     if not isinstance(table, dict):
                         continue
@@ -2589,7 +2707,9 @@ Provide a corrected SQL query that addresses the error."""
                 rewritten_sql = re.sub(rf"\b{re.escape(original)}\b", replacement, rewritten_sql)
 
             if rewritten_sql != sql and job_id:
-                self.logger.info(f"[{job_id}] Repaired {len(replacements)} schema-mismatched qualified column reference(s)")
+                self.logger.info(
+                    f"[{job_id}] Repaired {len(replacements)} schema-mismatched qualified column reference(s)"
+                )
             return rewritten_sql
         except Exception:
             return sql
@@ -2614,9 +2734,7 @@ Provide a corrected SQL query that addresses the error."""
                 flags=re.IGNORECASE,
             )
             if alias_filtered_sql != prepared_sql and job_id:
-                self.logger.info(
-                    f"[{job_id}] Removed invalid WHERE table_name filter from UNION count query"
-                )
+                self.logger.info(f"[{job_id}] Removed invalid WHERE table_name filter from UNION count query")
             prepared_sql = alias_filtered_sql
         except Exception:
             pass
@@ -2658,10 +2776,7 @@ Provide a corrected SQL query that addresses the error."""
         if db_uri.startswith(("mysql://", "mariadb://")) or "pymysql" in db_uri:
             return "SHOW TABLES;"
         if db_uri.startswith("postgresql://"):
-            return (
-                "SELECT table_name FROM information_schema.tables "
-                "WHERE table_schema = 'public' ORDER BY table_name;"
-            )
+            return "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name;"
         if db_uri.startswith("sqlite"):
             return (
                 "SELECT name AS table_name FROM sqlite_master "
@@ -2895,9 +3010,7 @@ Provide a corrected SQL query that addresses the error."""
             joined_entities = ", ".join([f"'{e}'" for e in entities])
             where_clauses = [f"{entity_col} IN ({joined_entities})"]
             if temporal_col:
-                where_clauses.append(
-                    f"{temporal_col} = (SELECT MAX({temporal_col}) FROM {table_name})"
-                )
+                where_clauses.append(f"{temporal_col} = (SELECT MAX({temporal_col}) FROM {table_name})")
             rewritten += f" WHERE {' AND '.join(where_clauses)} LIMIT {limit};"
 
             if job_id:
@@ -2913,6 +3026,7 @@ Provide a corrected SQL query that addresses the error."""
         This fixes the AT1.2fr temporal alignment issue where tables have different latest years.
         """
         import re
+
         # IMPORTANT: This rewrite must be conservative; unsafe regex rewrites can break SQL.
         # Only apply when we can confirm the target table has a temporal column (e.g. 'year')
         # and when the SQL uses explicit table aliases (so derived tables remain referencable).
@@ -2926,14 +3040,18 @@ Provide a corrected SQL query that addresses the error."""
             }
         except Exception:
             table_cols = {}
-        
+
         # Check if SQL already has proper temporal alignment with subqueries
-        if re.search(r'FROM\s+\(\s*SELECT\s+\*\s+FROM\s+\w+\s+WHERE\s+year\s*=\s*\(SELECT\s+MAX\(year\)\s+FROM\s+\w+\)\s*\)', sql, re.IGNORECASE):
+        if re.search(
+            r"FROM\s+\(\s*SELECT\s+\*\s+FROM\s+\w+\s+WHERE\s+year\s*=\s*\(SELECT\s+MAX\(year\)\s+FROM\s+\w+\)\s*\)",
+            sql,
+            re.IGNORECASE,
+        ):
             # Subquery-based temporal alignment already present
             if job_id:
                 self.logger.debug(f"[{job_id}] Subquery-based temporal alignment already present in SQL")
             return sql
-        
+
         # Find all table references and create subqueries for latest year per entity
         def enhance_table_with_latest_year(match):
             full_match = match.group(0)
@@ -2964,9 +3082,9 @@ Provide a corrected SQL query that addresses the error."""
             }
             if alias and alias.upper() in reserved_aliases:
                 return full_match
-            
+
             # Skip if already a subquery
-            if 'SELECT' in full_match.upper():
+            if "SELECT" in full_match.upper():
                 return full_match
 
             # Only apply to tables that actually have a year column (schema-driven)
@@ -2990,12 +3108,12 @@ Provide a corrected SQL query that addresses the error."""
                 f"WHERE year = (SELECT MAX(year) FROM {table_name} "
                 f"WHERE {entity_col} IN (SELECT {entity_col} FROM {table_name}))) {alias}"
             )
-            
+
             if job_id:
                 self.logger.debug(f"[{job_id}] Enhanced {table_name} with latest-year subquery")
-            
+
             return enhanced
-        
+
         # Apply subquery enhancement only where an explicit alias is present.
         # This avoids accidental captures like "JOIN countries ON" treating "ON" as an alias.
         enhanced_sql = re.sub(
@@ -3004,15 +3122,16 @@ Provide a corrected SQL query that addresses the error."""
             sql,
             flags=re.IGNORECASE,
         )
-        
+
         if enhanced_sql != sql and job_id:
             self.logger.info(f"[{job_id}] Enhanced SQL with latest-year subqueries to fix temporal misalignment")
-        
+
         return enhanced_sql
 
     def _convert_joins_to_left(self, sql: str) -> str:
         """Convert all JOIN keywords to LEFT JOIN (case-insensitive)."""
         import re
+
         return re.sub(r"\bJOIN\b", "LEFT JOIN", sql, flags=re.IGNORECASE)
 
     def _derive_fuzzy_match_columns_from_context(self) -> Dict[str, Dict[str, Dict[str, Any]]]:
@@ -3266,7 +3385,12 @@ Provide a corrected SQL query that addresses the error."""
             before = s
             s = re.sub(r"\s+AND\s+" + re.escape(eq), "", s)
             s = re.sub(r"\bON\s+" + re.escape(eq) + r"\s+AND\s+", "ON ", s)
-            s = re.sub(r"\bON\s+" + re.escape(eq) + r"(\s*(WHERE|GROUP\s+BY|ORDER\s+BY|LIMIT|$))", r"ON 1=1\1", s, flags=re.IGNORECASE)
+            s = re.sub(
+                r"\bON\s+" + re.escape(eq) + r"(\s*(WHERE|GROUP\s+BY|ORDER\s+BY|LIMIT|$))",
+                r"ON 1=1\1",
+                s,
+                flags=re.IGNORECASE,
+            )
             if s != before:
                 changed = True
 
@@ -3278,40 +3402,44 @@ Provide a corrected SQL query that addresses the error."""
         Each candidate is a tuple: (sql_text, advice_note)
         """
         import re
+
         candidates = []
         advice = []
-        
+
         made = []  # to dedupe
+
         def add_cand(sql_text: str, note: str):
             key = sql_text.strip()
             if key not in made:
                 candidates.append(sql_text)
                 advice.append(note)
                 made.append(key)
-        
+
         # CRITICAL: If SQL uses CTE (WITH clause), skip candidate generation to avoid breaking CTE structure
         # Always start with the original SQL as the first candidate to preserve temporal alignment
         add_cand(sql, "Original SQL (preserve temporal alignment)")
-        
+
         # CTEs require special handling and regex-based rewrites break them.
         # Some SQL normalisation paths may wrap the query in parentheses; tolerate leading parens.
-        sql_for_cte_check = re.sub(r'^\s*\(+\s*', '', sql)
-        if re.match(r'^\s*WITH\s+', sql_for_cte_check, re.IGNORECASE):
+        sql_for_cte_check = re.sub(r"^\s*\(+\s*", "", sql)
+        if re.match(r"^\s*WITH\s+", sql_for_cte_check, re.IGNORECASE):
             if job_id:
-                self.logger.info(f"[{job_id}] SQL uses CTE (WITH clause) - skipping candidate generation to preserve CTE structure")
+                self.logger.info(
+                    f"[{job_id}] SQL uses CTE (WITH clause) - skipping candidate generation to preserve CTE structure"
+                )
             return candidates, advice
-        
+
         # Build table->columns map to inform rewrites
         table_columns = {}
         try:
-            tables = self.context.get('tables', {}) if isinstance(self.context, dict) else {}
+            tables = self.context.get("tables", {}) if isinstance(self.context, dict) else {}
             iter_tables = tables.values() if isinstance(tables, dict) else (tables if isinstance(tables, list) else [])
             for t in iter_tables:
-                name = t.get('name') or t.get('table') or t.get('id')
+                name = t.get("name") or t.get("table") or t.get("id")
                 if not name:
                     continue
                 cols = set()
-                schema = t.get('schema', {}).get('columns', {})
+                schema = t.get("schema", {}).get("columns", {})
                 if isinstance(schema, dict):
                     for col_name in schema.keys():
                         cols.add(col_name)
@@ -3353,7 +3481,9 @@ Provide a corrected SQL query that addresses the error."""
                 literals = []
 
             # Heuristic: short, non-numeric labels are candidates for mapping
-            labels = [v for v in literals if (len(v) <= 6) and (re.search(r"[A-Za-z]", v) is not None) and not v.isdigit()]
+            labels = [
+                v for v in literals if (len(v) <= 6) and (re.search(r"[A-Za-z]", v) is not None) and not v.isdigit()
+            ]
 
             if len(labels) >= 2:
                 # Parse main table from FROM clause
@@ -3392,17 +3522,23 @@ Provide a corrected SQL query that addresses the error."""
                     # Build entity_info from context (same regex patterns as join autofix)
                     entity_info = {}
                     try:
-                        tables = self.context.get('tables', {}) if isinstance(self.context, dict) else {}
-                        iter_tables = tables.values() if isinstance(tables, dict) else (tables if isinstance(tables, list) else [])
+                        tables = self.context.get("tables", {}) if isinstance(self.context, dict) else {}
+                        iter_tables = (
+                            tables.values()
+                            if isinstance(tables, dict)
+                            else (tables if isinstance(tables, list) else [])
+                        )
                         for t in iter_tables:
-                            tname = t.get('name') or t.get('table') or t.get('id')
+                            tname = t.get("name") or t.get("table") or t.get("id")
                             if not tname:
                                 continue
-                            schema = t.get('schema', {}).get('columns', {})
+                            schema = t.get("schema", {}).get("columns", {})
                             if not isinstance(schema, dict):
                                 continue
                             cols = set(schema.keys())
-                            code_cols = {c for c in cols if re.search(r"(_code|_id|code|identifier)$", c, flags=re.IGNORECASE)}
+                            code_cols = {
+                                c for c in cols if re.search(r"(_code|_id|code|identifier)$", c, flags=re.IGNORECASE)
+                            }
                             name_cols = {c for c in cols if re.search(r"(_name|name)$", c, flags=re.IGNORECASE)}
                             entity_info[tname] = {
                                 "pref_code": sorted(code_cols)[0] if code_cols else None,
@@ -3443,7 +3579,10 @@ Provide a corrected SQL query that addresses the error."""
                                 f"WHERE m.{map_name} IN ({in_list}) "
                                 f"ORDER BY value DESC LIMIT {limit_n};"
                             )
-                            add_cand(cand_sql, "Mapped IN-list labels via schema-detected name/code table (avoid empty results)")
+                            add_cand(
+                                cand_sql,
+                                "Mapped IN-list labels via schema-detected name/code table (avoid empty results)",
+                            )
         except Exception:
             pass
 
@@ -3474,27 +3613,45 @@ Provide a corrected SQL query that addresses the error."""
         # Latest-year subselects per table (push MAX(year) into subqueries) and remove WHERE-level MAX filters
         try:
             s_sub = st  # start from stripped version
+
             # Replace FROM and JOIN with subselects when table has 'year' column
             def repl_from(m):
                 tbl, alias = m.group(1), m.group(2)
                 cols = table_columns.get(tbl, set())
-                if 'year' in cols:
+                if "year" in cols:
                     return f"FROM (SELECT * FROM {tbl} WHERE year = (SELECT MAX(year) FROM {tbl})) {alias}"
                 return m.group(0)
+
             def repl_join(m):
                 tbl, alias = m.group(1), m.group(2)
                 cols = table_columns.get(tbl, set())
-                if 'year' in cols:
+                if "year" in cols:
                     return f"JOIN (SELECT * FROM {tbl} WHERE year = (SELECT MAX(year) FROM {tbl})) {alias}"
                 return m.group(0)
+
             s_sub = re.sub(r"\bFROM\s+([a-zA-Z0-9_]+)\s+([a-zA-Z0-9_]+)", repl_from, s_sub, flags=re.IGNORECASE)
             s_sub = re.sub(r"\bJOIN\s+([a-zA-Z0-9_]+)\s+([a-zA-Z0-9_]+)", repl_join, s_sub, flags=re.IGNORECASE)
             # Remove WHERE-level patterns like "AND a.year = (SELECT MAX(year) FROM table)" or "AND year = (SELECT MAX(year) FROM table)"
             # Handle both cases: with table alias (a.year) and without (year)
-            s_sub = re.sub(r"\s+AND\s+([a-zA-Z0-9_]+\.)?year\s*=\s*\(\s*SELECT\s+MAX\(year\)\s+FROM\s+[a-zA-Z0-9_]+\s*\)", "", s_sub, flags=re.IGNORECASE)
+            s_sub = re.sub(
+                r"\s+AND\s+([a-zA-Z0-9_]+\.)?year\s*=\s*\(\s*SELECT\s+MAX\(year\)\s+FROM\s+[a-zA-Z0-9_]+\s*\)",
+                "",
+                s_sub,
+                flags=re.IGNORECASE,
+            )
             # Also handle WHERE clause at start: "WHERE year = (SELECT MAX(year) FROM table)"
-            s_sub = re.sub(r"\bWHERE\s+([a-zA-Z0-9_]+\.)?year\s*=\s*\(\s*SELECT\s+MAX\(year\)\s+FROM\s+[a-zA-Z0-9_]+\s*\)\s+AND", "WHERE", s_sub, flags=re.IGNORECASE)
-            s_sub = re.sub(r"\bWHERE\s+([a-zA-Z0-9_]+\.)?year\s*=\s*\(\s*SELECT\s+MAX\(year\)\s+FROM\s+[a-zA-Z0-9_]+\s*\)\s*$", "", s_sub, flags=re.IGNORECASE | re.MULTILINE)
+            s_sub = re.sub(
+                r"\bWHERE\s+([a-zA-Z0-9_]+\.)?year\s*=\s*\(\s*SELECT\s+MAX\(year\)\s+FROM\s+[a-zA-Z0-9_]+\s*\)\s+AND",
+                "WHERE",
+                s_sub,
+                flags=re.IGNORECASE,
+            )
+            s_sub = re.sub(
+                r"\bWHERE\s+([a-zA-Z0-9_]+\.)?year\s*=\s*\(\s*SELECT\s+MAX\(year\)\s+FROM\s+[a-zA-Z0-9_]+\s*\)\s*$",
+                "",
+                s_sub,
+                flags=re.IGNORECASE | re.MULTILINE,
+            )
             # Convert to LEFT JOINs
             s_sub_left = self._convert_joins_to_left(s_sub)
             if s_sub_left != st:
@@ -3508,35 +3665,44 @@ Provide a corrected SQL query that addresses the error."""
             add_cand(s3, "Relaxed temporal equality and LEFT JOINs (context-driven)")
 
         return candidates, advice
-    def query_json_structured(self, question: str, job_id: Optional[str] = None, request_metadata: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+
+    def query_json_structured(
+        self, question: str, job_id: Optional[str] = None, request_metadata: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        """Run the structured flow and enforce the public non-disclosure boundary."""
+        return self._sanitize_public_result(self._query_json_structured_internal(question, job_id, request_metadata))
+
+    def _query_json_structured_internal(
+        self, question: str, job_id: Optional[str] = None, request_metadata: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
         """
         JSON-Structured query flow with explicit tool calling phases (Task 1.28 support)
-        
+
         Phase 1: Discovery - LLM outputs JSON with tool calls
-        Phase 2: Tool Execution - System runs tools and collects results  
+        Phase 2: Tool Execution - System runs tools and collects results
         Phase 3: SQL Generation - LLM outputs JSON with SQL using actual results
-        
+
         Args:
             question: Natural language question
             job_id: Job ID for tracking
-            
+
         Returns:
             Dict with same structure as direct flow for compatibility
         """
         import json
         import re
-        
+
         if job_id:
             self.logger.info(f"[{job_id}] Using JSON-STRUCTURED query flow")
-        
+
         try:
             # Load JSON prompts from configuration
             # Priority: 1) model-specific override (if configured),
             # 2) _filename setting (if specified), 3) inline text from defaults.yaml
             # Get LLM config
-            llm_config = getattr(self, '_llm_config', {})
-            base_url = llm_config.get('base_url')
-            model = llm_config.get('model')
+            llm_config = getattr(self, "_llm_config", {})
+            base_url = llm_config.get("base_url")
+            model = llm_config.get("model")
             if not base_url:
                 raise ValueError("LLM base_url not configured")
             if not model:
@@ -3545,35 +3711,37 @@ Provide a corrected SQL query that addresses the error."""
             discovery_template = self._get_model_override(
                 model,
                 "json_discovery_prompt",
-                self.config.get('agent.json_discovery_prompt', ''),
+                self.config.get("agent.json_discovery_prompt", ""),
             )
             sql_gen_template = self._get_model_override(
                 model,
                 "json_sql_generation_prompt",
-                self.config.get('agent.json_sql_generation_prompt', ''),
+                self.config.get("agent.json_sql_generation_prompt", ""),
             )
 
             if not discovery_template:
                 raise ValueError("JSON discovery prompt not configured - check agent.json_discovery_prompt in config")
             if not sql_gen_template:
-                raise ValueError("JSON SQL generation prompt not configured - check agent.json_sql_generation_prompt in config")
-            
+                raise ValueError(
+                    "JSON SQL generation prompt not configured - check agent.json_sql_generation_prompt in config"
+                )
+
             # Build options for JSON mode
             options = {
-                "temperature": llm_config.get('temperature', 0.15),
-                "num_predict": llm_config.get('num_predict', 8192),
-                "num_ctx": llm_config.get('context_window', 32768),
-                "top_p": llm_config.get('top_p', 0.9),
-                "top_k": llm_config.get('top_k', 40),
-                "repeat_penalty": llm_config.get('repeat_penalty', 1.1),
-                "mirostat": llm_config.get('mirostat', 0),
+                "temperature": llm_config.get("temperature", 0.15),
+                "num_predict": llm_config.get("num_predict", 8192),
+                "num_ctx": llm_config.get("context_window", 32768),
+                "top_p": llm_config.get("top_p", 0.9),
+                "top_k": llm_config.get("top_k", 40),
+                "repeat_penalty": llm_config.get("repeat_penalty", 1.1),
+                "mirostat": llm_config.get("mirostat", 0),
             }
-            
-            seed = llm_config.get('seed')
+
+            seed = llm_config.get("seed")
             if seed is not None:
                 options["seed"] = int(seed)
-            
-            timeout = int(self.config.get('llm.query_timeout', '240'))
+
+            timeout = int(self.config.get("llm.query_timeout", "240"))
 
             # Model-specific JSON-flow overrides (no effect unless configured)
             phase1_timeout = self._safe_int(
@@ -3585,12 +3753,12 @@ Provide a corrected SQL query that addresses the error."""
                 timeout,
             )
             phase1_num_predict = self._safe_int(
-                self._get_model_override(model, "json_discovery_num_predict", options.get('num_predict', 8192)),
-                self._safe_int(options.get('num_predict', 8192), 8192),
+                self._get_model_override(model, "json_discovery_num_predict", options.get("num_predict", 8192)),
+                self._safe_int(options.get("num_predict", 8192), 8192),
             )
             phase3_num_predict = self._safe_int(
-                self._get_model_override(model, "json_sql_generation_num_predict", options.get('num_predict', 8192)),
-                self._safe_int(options.get('num_predict', 8192), 8192),
+                self._get_model_override(model, "json_sql_generation_num_predict", options.get("num_predict", 8192)),
+                self._safe_int(options.get("num_predict", 8192), 8192),
             )
             structured_top_k_tables = self._safe_int(
                 self._get_model_override(model, "json_structured_top_k_tables", 5),
@@ -3619,7 +3787,7 @@ Provide a corrected SQL query that addresses the error."""
                 self._get_model_override(
                     model,
                     "json_sql_generation_contract_retries",
-                    self.config.get('agent.json_sql_generation_contract_retries', 1),
+                    self.config.get("agent.json_sql_generation_contract_retries", 1),
                 ),
                 1,
                 min_value=0,
@@ -3627,7 +3795,7 @@ Provide a corrected SQL query that addresses the error."""
             phase3_contract_retry_temperature_raw = self._get_model_override(
                 model,
                 "json_sql_generation_contract_retry_temperature",
-                self.config.get('agent.json_sql_generation_contract_retry_temperature', 0.0),
+                self.config.get("agent.json_sql_generation_contract_retry_temperature", 0.0),
             )
             try:
                 phase3_contract_retry_temperature = float(phase3_contract_retry_temperature_raw)
@@ -3645,143 +3813,106 @@ Provide a corrected SQL query that addresses the error."""
                     f"json_response_format={json_response_format or 'none'}, json_think={'inherit' if json_think is None else json_think}, "
                     f"p3_contract_retries={phase3_contract_retries}, p3_contract_retry_temperature={phase3_contract_retry_temperature})"
                 )
-            
+
             # ===== PHASE 1: DISCOVERY =====
             phase1_start = time.time()
             if job_id:
                 self.logger.info(f"[{job_id}]  PHASE 1: Discovery (JSON) - Starting at {time.strftime('%H:%M:%S')}")
                 self.logger.info(f"[{job_id}]   PHASE 1: Timeout set to {phase1_timeout}s")
-            
+
             # Build discovery prompt
-            database_context = self.context_summary if hasattr(self, 'context_summary') else "No context available"
-            discovery_prompt = discovery_template.replace('{database_context}', database_context)
-            
+            database_context = self.context_summary if hasattr(self, "context_summary") else "No context available"
+            discovery_prompt = discovery_template.replace("{database_context}", database_context)
+
             # Enhance question with language detection hint if non-English detected
             enhanced_question = question
-            if self.context_query_tool and hasattr(self.context_query_tool, 'measurement_terms_manager'):
+            if self.context_query_tool and hasattr(self.context_query_tool, "measurement_terms_manager"):
                 lang_info = self.context_query_tool.measurement_terms_manager.detect_language(question)
-                if lang_info.get('base_language') != 'en' and lang_info.get('base_language'):
+                if lang_info.get("base_language") != "en" and lang_info.get("base_language"):
                     if job_id:
-                        self.logger.info(f"[{job_id}]  Detected non-English language: {lang_info.get('base_language')} - discovery will handle translation")
+                        self.logger.info(
+                            f"[{job_id}]  Detected non-English language: {lang_info.get('base_language')} - discovery will handle translation"
+                        )
                     # Add language hint to question for discovery phase
                     enhanced_question = f"{question} [Language: {lang_info.get('base_language')}]"
-            
-            discovery_prompt = discovery_prompt.replace('{question}', enhanced_question)
+
+            discovery_prompt = discovery_prompt.replace("{question}", enhanced_question)
             if self.learning_enabled and self.query_learner:
                 discovery_prompt = self.query_learner.augment_prompt(discovery_prompt, question)
                 if job_id:
                     self.logger.info(f"[{job_id}] Augmented discovery prompt with learned context")
-            
+
             prompt_size = len(discovery_prompt)
             if job_id:
-                self.logger.info(f"[{job_id}]  PHASE 1: Prompt size: {prompt_size} chars (~{prompt_size//4} tokens)")
-            
+                self.logger.info(f"[{job_id}]  PHASE 1: Prompt size: {prompt_size} chars (~{prompt_size // 4} tokens)")
+
             # Call LLM via unified service
             if job_id:
                 self.logger.info(f"[{job_id}]  PHASE 1: Calling LLM (model: {model}, timeout: {phase1_timeout}s)")
                 self.logger.debug(f"[{job_id}]  PHASE 1: Sending request at {time.strftime('%H:%M:%S')}")
-            
+
             try:
                 llm_call_start = time.time()
                 discovery_response = self.llm_service.call_llm(
                     prompt=discovery_prompt,
                     timeout=phase1_timeout,
-                    temperature=options.get('temperature', 0.0),
+                    temperature=options.get("temperature", 0.0),
                     stream=False,
                     model=model,
                     num_predict=phase1_num_predict,
-                    num_ctx=options.get('num_ctx'),
-                    top_p=options.get('top_p'),
-                    top_k=options.get('top_k'),
-                    repeat_penalty=options.get('repeat_penalty'),
-                    mirostat=options.get('mirostat'),
-                    mirostat_tau=options.get('mirostat_tau'),
-                    mirostat_eta=options.get('mirostat_eta'),
-                    seed=options.get('seed'),
-                    stop=options.get('stop'),
+                    num_ctx=options.get("num_ctx"),
+                    top_p=options.get("top_p"),
+                    top_k=options.get("top_k"),
+                    repeat_penalty=options.get("repeat_penalty"),
+                    mirostat=options.get("mirostat"),
+                    mirostat_tau=options.get("mirostat_tau"),
+                    mirostat_eta=options.get("mirostat_eta"),
+                    seed=options.get("seed"),
+                    stop=options.get("stop"),
                     format=json_response_format,
                     think=json_think,
+                    json_schema=_DISCOVERY_RESPONSE_SCHEMA,
+                    response_format_name="sql_agent_discovery",
+                    defer_structured_validation=True,
                 )
                 llm_call_duration = time.time() - llm_call_start
                 if job_id:
-                    self.logger.info(f"[{job_id}]  PHASE 1: LLM response received in {llm_call_duration:.2f}s at {time.strftime('%H:%M:%S')}")
+                    self.logger.info(
+                        f"[{job_id}]  PHASE 1: LLM response received in {llm_call_duration:.2f}s at {time.strftime('%H:%M:%S')}"
+                    )
             except Exception as e:
                 llm_call_duration = time.time() - llm_call_start
                 if job_id:
-                    self.logger.error(f"[{job_id}] PHASE 1: LLM call failed after {llm_call_duration:.2f}s: {type(e).__name__}: {e}")
+                    self.logger.error(
+                        f"[{job_id}] PHASE 1: LLM call failed after {llm_call_duration:.2f}s: {type(e).__name__}: {e}"
+                    )
                     self.logger.error(f"[{job_id}]  PHASE 1: Error during Discovery phase LLM call")
                     self.logger.error(f"[{job_id}]  CRITICAL: JSON-structured flow failed - NO FALLBACK")
-                
+
                 # FAIL HARD - NO FALLBACK
                 return {
                     "success": False,
                     "question": question,
                     "error": f"CRITICAL: JSON-structured flow Phase 1 (Discovery) failed after {llm_call_duration:.2f}s: {e}",
-                    "job_id": job_id
+                    "job_id": job_id,
                 }
-            # Check for empty response (LLM hit token limit)
-            if not discovery_response or not discovery_response.strip():
-                if job_id:
-                    self.logger.error(f"[{job_id}]  LLM returned empty response - likely hit token limit")
-                    self.logger.error(f"[{job_id}]  Retrying with increased token limit...")
-                
-                # Retry with increased token limit
-                retry_options = options.copy()
-                retry_options['num_predict'] = max(phase1_num_predict * 2, phase1_num_predict)
-                
-                try:
-                    discovery_response = self.llm_service.call_llm(
-                        prompt=discovery_prompt,
-                        timeout=phase1_timeout,
-                        temperature=retry_options.get('temperature', 0.0),
-                        stream=False,
-                        model=model,
-                        num_predict=retry_options.get('num_predict'),
-                        num_ctx=retry_options.get('num_ctx'),
-                        top_p=retry_options.get('top_p'),
-                        top_k=retry_options.get('top_k'),
-                        repeat_penalty=retry_options.get('repeat_penalty'),
-                        mirostat=retry_options.get('mirostat'),
-                        mirostat_tau=retry_options.get('mirostat_tau'),
-                        mirostat_eta=retry_options.get('mirostat_eta'),
-                        seed=retry_options.get('seed'),
-                        stop=retry_options.get('stop'),
-                        format=json_response_format,
-                        think=json_think,
-                    )
-                    
-                    if job_id:
-                        self.logger.info(f"[{job_id}]  Retry successful with increased token limit")
-                        
-                except Exception as retry_e:
-                    if job_id:
-                        self.logger.error(f"[{job_id}]  Retry failed: {retry_e}")
-                    
-                    # Final fallback - return error
-                    return {
-                        "success": False,
-                        "question": question,
-                        "error": f"LLM returned empty response (token limit) and retry failed: {retry_e}",
-                        "job_id": job_id
-                    }
-            
             # NOTE: llm_service.call_llm returns a string here; do not attempt to read response_data.
             phase1_duration = time.time() - phase1_start
             if job_id:
                 self.logger.info(f"[{job_id}]  PHASE 1: Discovery completed in {phase1_duration:.2f}s total")
-                self.logger.debug(f"[{job_id}] Discovery response: {discovery_response[:200]}...")
-            
+
             # Extract and validate discovery JSON from response
             def _discovery_payload_is_valid(payload: Any) -> bool:
                 if not isinstance(payload, dict):
                     return False
-                concepts = payload.get("concepts")
+                decision = str(payload.get("decision") or "").strip().lower()
                 tool_calls = payload.get("tool_calls")
-                has_concepts = isinstance(concepts, list) and any(str(c).strip() for c in concepts)
+                if decision == "cannot_answer":
+                    return isinstance(tool_calls, list) and not tool_calls
                 has_tool_calls = isinstance(tool_calls, list) and any(
                     isinstance(tc, dict) and str(tc.get("function") or "").strip() for tc in tool_calls
                 )
-                return has_concepts or has_tool_calls
+                return decision == "tool_call" and has_tool_calls
 
             def _has_placeholder_concepts(payload: Any) -> bool:
                 concepts = payload.get("concepts") if isinstance(payload, dict) else None
@@ -3790,114 +3921,84 @@ Provide a corrected SQL query that addresses the error."""
                 placeholder_re = re.compile(r"^(concept\\d*|concept[-_ ]?[a-z0-9]*|<[^>]+>|term\\d*)$", re.IGNORECASE)
                 return any(placeholder_re.match(str(c or "").strip()) for c in concepts)
 
-            def _bootstrap_discovery_concepts(payload: Any) -> Any:
-                if not isinstance(payload, dict):
-                    return payload
-                decision = str(payload.get("decision") or "tool_call").strip().lower()
-                if decision not in {"tool_call", "no_tool_call"}:
-                    return payload
-                concepts = payload.get("concepts")
-                tool_calls = payload.get("tool_calls")
-                has_concepts = isinstance(concepts, list) and any(str(c).strip() for c in concepts)
-                has_tool_calls = isinstance(tool_calls, list) and any(
-                    isinstance(tc, dict) and str(tc.get("function") or "").strip() for tc in tool_calls
-                )
-                if has_concepts or has_tool_calls:
-                    return payload
-
-                inferred_concepts: List[str] = []
-                try:
-                    inferred_concepts.extend(self._extract_concepts_from_question(question or ""))
-                except Exception:
-                    pass
-                try:
-                    inferred_concepts.extend(self._extract_capitalised_entities(question or ""))
-                except Exception:
-                    pass
-
-                deduped: List[str] = []
-                for term in inferred_concepts:
-                    token = str(term or "").strip()
-                    if token and token not in deduped:
-                        deduped.append(token)
-
-                if not deduped:
-                    return payload
-
-                bootstrapped = dict(payload)
-                bootstrapped["decision"] = "tool_call"
-                bootstrapped["concepts"] = deduped
-                if job_id:
-                    self.logger.info(f"[{job_id}] Discovery payload had empty concepts/tool_calls; bootstrapped concepts={deduped}")
-                return bootstrapped
-
-            discovery_data = self._extract_json_from_response(discovery_response)
-            discovery_data = _bootstrap_discovery_concepts(discovery_data)
-            if discovery_data and (not _discovery_payload_is_valid(discovery_data) or _has_placeholder_concepts(discovery_data)):
-                if job_id:
-                    self.logger.warning(
-                        f"[{job_id}] Discovery payload invalid/placeholder; retrying once with strict JSON-only instruction"
-                    )
-                discovery_data = None
-
-            if not discovery_data:
-                # Retry ONCE with stricter JSON-only instruction.
-                # This is not a fallback to another flow; it's a robustness retry to enforce the contract.
-                if job_id:
-                    self.logger.warning(f"[{job_id}] Discovery JSON extraction failed; retrying once with strict JSON-only instruction")
-                strict_suffix = """
+            strict_suffix = """
 
 CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
 - Return ONLY a single valid JSON object.
 - Do NOT echo the schema/template from the prompt.
 - Do NOT use placeholder tokens like concept1 or concept2.
 - No prose, no markdown, no code fences, no <think> tags.
-- If you cannot comply, return: {"decision":"cannot_answer","concepts":[],"reasoning":"Unable to produce JSON"}.
+- If you cannot comply, return: {"decision":"cannot_answer","concepts":[],"tool_calls":[],"error":"Unable to produce grounded discovery output"}.
 """
-                try:
-                    discovery_response_retry = self.llm_service.call_llm(
-                        prompt=discovery_prompt + strict_suffix,
-                        timeout=phase1_timeout,
-                        temperature=0.0,
-                        stream=False,
-                        model=model,
-                        num_predict=phase1_num_predict,
-                        num_ctx=options.get('num_ctx'),
-                        top_p=options.get('top_p'),
-                        top_k=options.get('top_k'),
-                        repeat_penalty=options.get('repeat_penalty'),
-                        mirostat=options.get('mirostat'),
-                        mirostat_tau=options.get('mirostat_tau'),
-                        mirostat_eta=options.get('mirostat_eta'),
-                        seed=options.get('seed'),
-                        stop=options.get('stop'),
-                        format=json_response_format,
-                        think=json_think,
+            discovery_repair_attempts = 0
+
+            def _repair_discovery(_unvalidated_text: str, validation_error: str) -> str:
+                nonlocal discovery_response, discovery_repair_attempts
+                discovery_repair_attempts += 1
+                if job_id:
+                    self.logger.warning(f"[{job_id}] Discovery payload invalid; performing bounded repair (1/1)")
+                discovery_response = self.llm_service.call_llm(
+                    prompt=f"{discovery_prompt}{strict_suffix}\nVALIDATION ERROR: {validation_error}",
+                    timeout=phase1_timeout,
+                    temperature=0.0,
+                    stream=False,
+                    model=model,
+                    num_predict=phase1_num_predict,
+                    num_ctx=options.get("num_ctx"),
+                    top_p=options.get("top_p"),
+                    top_k=options.get("top_k"),
+                    repeat_penalty=options.get("repeat_penalty"),
+                    mirostat=options.get("mirostat"),
+                    mirostat_tau=options.get("mirostat_tau"),
+                    mirostat_eta=options.get("mirostat_eta"),
+                    seed=options.get("seed"),
+                    stop=options.get("stop"),
+                    format=json_response_format,
+                    think=json_think,
+                    json_schema=_DISCOVERY_RESPONSE_SCHEMA,
+                    response_format_name="sql_agent_discovery",
+                    defer_structured_validation=True,
+                )
+                return discovery_response
+
+            discovery_data, discovery_validation_error = repair_structured(
+                discovery_response,
+                _DISCOVERY_RESPONSE_SCHEMA,
+                _repair_discovery,
+                max_retries=1,
+            )
+            if discovery_data and (
+                not _discovery_payload_is_valid(discovery_data) or _has_placeholder_concepts(discovery_data)
+            ):
+                if discovery_repair_attempts == 0:
+                    discovery_response = _repair_discovery(
+                        discovery_response,
+                        "decision/tool_calls semantic contract or grounded-concept validation failed",
                     )
-                    discovery_data = self._extract_json_from_response(discovery_response_retry)
-                    discovery_data = _bootstrap_discovery_concepts(discovery_data)
-                    if discovery_data and (not _discovery_payload_is_valid(discovery_data) or _has_placeholder_concepts(discovery_data)):
-                        discovery_data = None
-                    if discovery_data:
-                        discovery_response = discovery_response_retry
-                except Exception as _retry_e:
-                    pass
+                    discovery_data, discovery_validation_error = parse_and_validate(
+                        discovery_response,
+                        _DISCOVERY_RESPONSE_SCHEMA,
+                    )
+                if discovery_data and (
+                    not _discovery_payload_is_valid(discovery_data) or _has_placeholder_concepts(discovery_data)
+                ):
+                    discovery_data = None
             if not discovery_data:
                 if job_id:
                     self.logger.error(f"[{job_id}] Failed to extract JSON from discovery response")
                 return {
                     "success": False,
                     "question": question,
-                    "error": f"Discovery JSON extraction failed. Response: {discovery_response[:200]}",
-                    "job_id": job_id
+                    "error": "Discovery structured-output validation failed",
+                    "job_id": job_id,
                 }
-            
+
             # Handle cannot_answer / ambiguous
-            decision = discovery_data.get('decision', 'tool_call')
+            decision = discovery_data.get("decision", "tool_call")
             if decision == "cannot_answer":
-                answer = f"Cannot Answer: {discovery_data.get('reasoning', 'Unclear question')}"
-                thinking = json.dumps(discovery_data, indent=2)
-                
+                answer = f"Cannot Answer: {discovery_data.get('error') or 'The request could not be grounded in available schema.'}"
+                thinking = ""
+
                 # Save response
                 self._save_response(
                     question=question,
@@ -3908,73 +4009,62 @@ CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
                     guid=None,
                     format_applied=None,
                     system_prompt=discovery_template,
-                    system_context=self.context_summary if hasattr(self, 'context_summary') else "",
+                    system_context=self.context_summary if hasattr(self, "context_summary") else "",
                     combined_prompt=discovery_prompt,
                     learned_context="",
                     thinking_with_tools=thinking,
-                    request_metadata=request_metadata  # Task 1.28
+                    request_metadata=request_metadata,  # Task 1.28
                 )
-                
+
                 return {
                     "success": True,
                     "question": question,
                     "answer": answer,
                     "sql_query": "",
                     "thinking": thinking,
-                    "job_id": job_id
+                    "job_id": job_id,
                 }
-            
+
             # ===== PHASE 2: TOOL EXECUTION (STRUCTURED) =====
             phase2_start = time.time()
             if job_id:
-                self.logger.info(f"[{job_id}]  PHASE 2: Tool Execution (Structured JSON Mode) - Starting at {time.strftime('%H:%M:%S')}")
-            
-            # Extract search concepts from discovery phase
-            concepts = discovery_data.get('concepts', [])
-            if not concepts:
-                # Fallback: extract from tool_calls if concepts not provided
-                tool_calls = discovery_data.get('tool_calls', [])
-                for tc in tool_calls:
-                    if tc.get('function') == 'search_keywords':
-                        term = tc.get('params', {}).get('search_term', '')
-                        if term:
-                            concepts.append(term)
-            # Always augment with deterministic concept extraction so non-English prompts still map to canonical search terms
-            try:
-                inferred_concepts = self._extract_concepts_from_question(question or "")
-                for term in inferred_concepts:
-                    if term and term not in concepts:
-                        concepts.append(term)
-            except Exception:
-                pass
+                self.logger.info(
+                    f"[{job_id}]  PHASE 2: Tool Execution (Structured JSON Mode) - Starting at {time.strftime('%H:%M:%S')}"
+                )
 
-            # Add capitalised entities from the question (e.g., country names)
+            # Execute only the bounded, allow-listed calls returned by discovery.
+            max_discovery_calls = self._safe_int(
+                self.config.get("agent.json_discovery_max_tool_calls", 4),
+                4,
+            )
             try:
-                extra_entities = self._extract_capitalised_entities(question or "")
-                for ent in extra_entities:
-                    if ent not in concepts:
-                        concepts.append(ent)
-            except Exception:
-                pass
-            
+                concepts = self._bounded_discovery_terms(discovery_data, max_discovery_calls)
+            except ValueError as discovery_error:
+                return {
+                    "success": False,
+                    "question": question,
+                    "error": str(discovery_error),
+                    "job_id": job_id,
+                }
+
             if job_id:
                 self.logger.info(f"[{job_id}]  Concepts extracted: {concepts}")
-            
+
             # Get exclusion list
             try:
-                excludes_conf = self.config.get('db.exclude_tables', '') if isinstance(self.config, dict) else ''
+                excludes_conf = self.config.get("db.exclude_tables", "") if isinstance(self.config, dict) else ""
             except Exception:
-                excludes_conf = ''
-            excludes_env = self.config.get('db.exclude_tables', '')
-            excludes = set(n.strip().lower() for n in (excludes_conf + ',' + excludes_env).split(',') if n.strip())
-            
+                excludes_conf = ""
+            excludes_env = self.config.get("db.exclude_tables", "")
+            excludes = set(n.strip().lower() for n in (excludes_conf + "," + excludes_env).split(",") if n.strip())
+
             # Determine request language for search (prefer detected language over static config).
             # NOTE: This influences stemming and (if present) i18n keyword matching in structured search.
             detected_language = None
             try:
-                if self.context_query_tool and hasattr(self.context_query_tool, 'measurement_terms_manager'):
+                if self.context_query_tool and hasattr(self.context_query_tool, "measurement_terms_manager"):
                     lang_info = self.context_query_tool.measurement_terms_manager.detect_language(question)
-                    detected_language = lang_info.get('base_language') or None
+                    detected_language = lang_info.get("base_language") or None
             except Exception:
                 detected_language = None
 
@@ -3983,15 +4073,15 @@ CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
                 from src.tools.structured_context import (
                     get_structured_context_for_query,
                 )
-                
+
                 # Extract search configuration (language is request-aware)
                 search_config = {
-                    'language': detected_language or self.config.get('search.language', 'en'),
-                    'stemming_enabled': self.config.get('search.stemming_enabled', True),
-                    'llm_fallback_enabled': self.config.get('search.llm_fallback_enabled', True),
-                    'llm_fallback_threshold': self.config.get('search.llm_fallback_threshold', 10.0),
+                    "language": detected_language or self.config.get("search.language", "en"),
+                    "stemming_enabled": self.config.get("search.stemming_enabled", True),
+                    "llm_fallback_enabled": self.config.get("search.llm_fallback_enabled", True),
+                    "llm_fallback_threshold": self.config.get("search.llm_fallback_threshold", 10.0),
                 }
-                
+
                 # Get structured context with top-K limiting and join plans
                 # Increase field_limit to ensure all necessary columns are included
                 structured_context = get_structured_context_for_query(
@@ -4001,31 +4091,34 @@ CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
                     field_limit=structured_field_limit,
                     logger=self.logger,
                     search_config=search_config,
-                    config=self.config  # Pass full config for measurement terms manager
+                    config=self.config,  # Pass full config for measurement terms manager
+                    context_data=self.context,
                 )
 
                 # If structured context search yields no tables, it provides no usable schema signal.
                 # Fall back to legacy keyword searches (which can leverage i18n keywords/trigger words).
-                if not isinstance(structured_context, dict) or not structured_context.get('tables'):
+                if not isinstance(structured_context, dict) or not structured_context.get("tables"):
                     raise RuntimeError("structured_context_search returned 0 tables")
-                
+
                 if job_id:
                     self.logger.info(f"[{job_id}]  Structured context retrieved:")
                     self.logger.info(f"[{job_id}]   - Tables: {len(structured_context['tables'])}")
                     self.logger.info(f"[{job_id}]   - Join plans: {len(structured_context['join_plans'])}")
-                
+
                 # Format as tool results (compact JSON structure)
-                tool_results = [{
-                    "function": "structured_context_search",
-                    "params": {"concepts": concepts},
-                    "result": structured_context
-                }]
+                tool_results = [
+                    {
+                        "function": "structured_context_search",
+                        "params": {"concepts": concepts},
+                        "result": structured_context,
+                    }
+                ]
 
                 # AUTO-INJECT field_details for tables returned by structured context.
                 # This prevents JSON-structured flow from failing when the LLM expects explicit schemas.
                 try:
                     tables_for_details = []
-                    for t in (structured_context.get("tables") or []):
+                    for t in structured_context.get("tables") or []:
                         if isinstance(t, dict):
                             name = t.get("table") or t.get("name")
                             if name:
@@ -4037,27 +4130,34 @@ CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
                         tables_for_details = tables_for_details[:auto_field_details_limit]
                     if tables_for_details and self.context_query_tool:
                         if job_id:
-                            self.logger.info(f"[{job_id}]  AUTO-INJECTING field_details for {len(tables_for_details)} table(s) from structured context")
+                            self.logger.info(
+                                f"[{job_id}]  AUTO-INJECTING field_details for {len(tables_for_details)} table(s) from structured context"
+                            )
                         for table_name in tables_for_details:
                             try:
                                 result = self.context_query_tool.query_context(
-                                    query_type="field_details",
-                                    table_name=table_name
+                                    query_type="field_details", table_name=table_name
                                 )
-                                tool_results.append({
-                                    "function": "field_details",
-                                    "params": {"table_name": table_name},
-                                    "result": result
-                                })
+                                tool_results.append(
+                                    {
+                                        "function": "field_details",
+                                        "params": {"table_name": table_name},
+                                        "result": result,
+                                    }
+                                )
                             except Exception as e:
                                 if job_id:
-                                    self.logger.warning(f"[{job_id}] AUTO-INJECT field_details failed for {table_name}: {e}")
+                                    self.logger.warning(
+                                        f"[{job_id}] AUTO-INJECT field_details failed for {table_name}: {e}"
+                                    )
                 except Exception as e:
                     if job_id:
                         self.logger.warning(f"[{job_id}] AUTO-INJECT field_details (structured) skipped: {e}")
-                
+
                 # Log token efficiency
-                old_style_estimate = sum(len(str(t)) for t in structured_context['tables']) * 5  # rough markdown estimate
+                old_style_estimate = (
+                    sum(len(str(t)) for t in structured_context["tables"]) * 5
+                )  # rough markdown estimate
                 new_style_actual = len(json.dumps(structured_context))
                 if job_id:
                     if old_style_estimate > 0:
@@ -4067,48 +4167,41 @@ CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
                         )
                     else:
                         self.logger.info(f"[{job_id}]  Token efficiency: N/A (structured context returned 0 tables)")
-                
+
                 phase2_duration = time.time() - phase2_start
                 if job_id:
                     self.logger.info(f"[{job_id}]  PHASE 2: Tool Execution completed in {phase2_duration:.2f}s")
-                
+
             except Exception as e:
                 if job_id:
                     # This fallback is recoverable; do not log as ERROR to avoid failing strict log checks.
                     self.logger.warning(f"[{job_id}]   Structured context failed, falling back to legacy mode: {e}")
-                
+
                 # Fallback to legacy markdown-based tool execution
-                tool_calls = discovery_data.get('tool_calls', [])
+                tool_calls = discovery_data.get("tool_calls", [])
                 tool_results = []
-                
+
                 for tool_call in tool_calls:
-                    function = tool_call.get('function', '')
-                    params = tool_call.get('params', {})
-                    
+                    function = tool_call.get("function", "")
+                    params = tool_call.get("params", {})
+
                     if function == "search_keywords" and self.context_query_tool:
-                        search_term = params.get('search_term', '')
+                        search_term = params.get("search_term", "")
                         if job_id:
                             self.logger.info(f"[{job_id}]  EXECUTING (LEGACY): search_keywords('{search_term}')")
-                        
+
                         try:
                             result = self.context_query_tool.query_context(
-                                query_type="search_keywords",
-                                search_term=search_term
+                                query_type="search_keywords", search_term=search_term
                             )
-                            tool_results.append({
-                                "function": "search_keywords",
-                                "params": params,
-                                "result": result
-                            })
+                            tool_results.append({"function": "search_keywords", "params": params, "result": result})
                         except Exception as e2:
                             if job_id:
                                 self.logger.error(f"[{job_id}] Tool execution failed: {e2}")
-                            tool_results.append({
-                                "function": "search_keywords",
-                                "params": params,
-                                "result": f"ERROR: {str(e2)}"
-                            })
-                
+                            tool_results.append(
+                                {"function": "search_keywords", "params": params, "result": f"ERROR: {str(e2)}"}
+                            )
+
                 # Legacy auto-inject field_details
                 tables_found = []
                 # Prefer injecting 1 "best" table per search term, rather than the first N tables overall.
@@ -4117,18 +4210,19 @@ CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
                 for tool_result in tool_results:
                     if tool_result.get("function") != "search_keywords":
                         continue
-                    result_text = str(tool_result.get('result', ''))
-                    params = tool_result.get('params', {}) or {}
-                    search_term = params.get('search_term', '')
-                    table_matches = re.findall(r'Table:\s+([a-z_0-9]+)', result_text, re.IGNORECASE)
+                    result_text = str(tool_result.get("result", ""))
+                    params = tool_result.get("params", {}) or {}
+                    search_term = params.get("search_term", "")
+                    table_matches = re.findall(r"Table:\s+([a-z_0-9]+)", result_text, re.IGNORECASE)
                     if table_matches:
                         # Prefer tables that match non-generic tokens from the search term.
                         tokens = [
-                            token for token in re.findall(r"[a-z0-9]+", (search_term or "").lower())
-                            if len(token) >= 3
+                            token for token in re.findall(r"[a-z0-9]+", (search_term or "").lower()) if len(token) >= 3
                         ]
                         try:
-                            if self.context_query_tool and hasattr(self.context_query_tool, "measurement_terms_manager"):
+                            if self.context_query_tool and hasattr(
+                                self.context_query_tool, "measurement_terms_manager"
+                            ):
                                 mtm = self.context_query_tool.measurement_terms_manager
                                 base_lang = getattr(mtm, "default_language", "en")
                                 terms = set(t.lower() for t in (mtm.get_terms_for_language(base_lang) or []))
@@ -4153,44 +4247,47 @@ CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
                 # Fallback: if we couldn't extract a "top" table per search, collect all matches.
                 if not tables_found:
                     for tool_result in tool_results:
-                        result_text = str(tool_result.get('result', ''))
-                        table_matches = re.findall(r'Table:\s+([a-z_0-9]+)', result_text, re.IGNORECASE)
+                        result_text = str(tool_result.get("result", ""))
+                        table_matches = re.findall(r"Table:\s+([a-z_0-9]+)", result_text, re.IGNORECASE)
                         tables_found.extend(table_matches)
-                
+
                 tables_found = list(dict.fromkeys(tables_found))
                 tables_found = [t for t in tables_found if t.strip().lower() not in excludes]
-                
+
                 if tables_found and self.context_query_tool:
                     if job_id:
-                        self.logger.info(f"[{job_id}]  AUTO-INJECTING (LEGACY) field_details for {len(tables_found)} table(s)")
-                    
+                        self.logger.info(
+                            f"[{job_id}]  AUTO-INJECTING (LEGACY) field_details for {len(tables_found)} table(s)"
+                        )
+
                     # Keep bounded: one per search term is usually enough; cap defensively.
                     legacy_details_cap = auto_field_details_limit if auto_field_details_limit > 0 else 6
                     for table_name in tables_found[:legacy_details_cap]:
                         try:
                             result = self.context_query_tool.query_context(
-                                query_type="field_details",
-                                table_name=table_name
+                                query_type="field_details", table_name=table_name
                             )
-                            tool_results.append({
-                                "function": "field_details",
-                                "params": {"table_name": table_name},
-                                "result": result
-                            })
+                            tool_results.append(
+                                {"function": "field_details", "params": {"table_name": table_name}, "result": result}
+                            )
                         except Exception as e3:
                             if job_id:
                                 self.logger.error(f"[{job_id}] AUTO-INJECTION FAILED: {e3}")
-                
+
                 phase2_duration = time.time() - phase2_start
                 if job_id:
-                    self.logger.info(f"[{job_id}]  PHASE 2: Tool Execution (Legacy) completed in {phase2_duration:.2f}s")
-            
+                    self.logger.info(
+                        f"[{job_id}]  PHASE 2: Tool Execution (Legacy) completed in {phase2_duration:.2f}s"
+                    )
+
             # ===== PHASE 3: SQL GENERATION =====
             phase3_start = time.time()
             if job_id:
-                self.logger.info(f"[{job_id}]  PHASE 3: SQL Generation (JSON) - Starting at {time.strftime('%H:%M:%S')}")
+                self.logger.info(
+                    f"[{job_id}]  PHASE 3: SQL Generation (JSON) - Starting at {time.strftime('%H:%M:%S')}"
+                )
                 self.logger.info(f"[{job_id}]   PHASE 3: Timeout set to {phase3_timeout}s")
-            
+
             # Format tool results for SQL generation prompt
             tool_results_formatted = json.dumps(tool_results, indent=2)
             if max_tool_results_chars > 0 and len(tool_results_formatted) > max_tool_results_chars:
@@ -4202,19 +4299,21 @@ CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
                 # Keep the beginning where the highest-ranked structured context and first schemas appear.
                 # This avoids model overload while retaining primary relevance signal.
                 tool_results_formatted = tool_results_formatted[:max_tool_results_chars]
-            
+
             # Build SQL generation prompt
-            sql_gen_prompt = sql_gen_template.replace('{tool_results}', tool_results_formatted)
-            sql_gen_prompt = sql_gen_prompt.replace('{question}', question)
-            sql_gen_prompt = sql_gen_prompt.replace('{sql_dialect}', 'MYSQL')  # TODO: from config
-            sql_gen_prompt = sql_gen_prompt.replace('{top_k}', str(self.top_k))
-            
+            sql_gen_prompt = sql_gen_template.replace("{tool_results}", tool_results_formatted)
+            sql_gen_prompt = sql_gen_prompt.replace("{question}", question)
+            sql_gen_prompt = sql_gen_prompt.replace("{sql_dialect}", "MYSQL")  # TODO: from config
+            sql_gen_prompt = sql_gen_prompt.replace("{top_k}", str(self.top_k))
+
             prompt_size = len(sql_gen_prompt)
             tool_results_size = len(tool_results_formatted)
             if job_id:
-                self.logger.info(f"[{job_id}]  PHASE 3: Prompt size: {prompt_size} chars (~{prompt_size//4} tokens)")
-                self.logger.info(f"[{job_id}]  PHASE 3: Tool results size: {tool_results_size} chars (~{tool_results_size//4} tokens)")
-            
+                self.logger.info(f"[{job_id}]  PHASE 3: Prompt size: {prompt_size} chars (~{prompt_size // 4} tokens)")
+                self.logger.info(
+                    f"[{job_id}]  PHASE 3: Tool results size: {tool_results_size} chars (~{tool_results_size // 4} tokens)"
+                )
+
             # Call LLM via unified service
             if job_id:
                 self.logger.info(f"[{job_id}]  PHASE 3: Calling LLM (model: {model}, timeout: {phase3_timeout}s)")
@@ -4248,6 +4347,47 @@ CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
                     }
                 )
                 sql_prompt_hash = build_prompt_hash(sql_gen_prompt)
+
+                def _generate_validated_sql_response() -> str:
+                    unvalidated_response = self.llm_service.call_llm(
+                        prompt=sql_gen_prompt,
+                        timeout=phase3_timeout,
+                        temperature=options.get("temperature", 0.0),
+                        stream=False,
+                        model=model,
+                        num_predict=phase3_num_predict,
+                        num_ctx=options.get("num_ctx"),
+                        top_p=options.get("top_p"),
+                        top_k=options.get("top_k"),
+                        repeat_penalty=options.get("repeat_penalty"),
+                        mirostat=options.get("mirostat"),
+                        mirostat_tau=options.get("mirostat_tau"),
+                        mirostat_eta=options.get("mirostat_eta"),
+                        seed=options.get("seed"),
+                        stop=options.get("stop"),
+                        format=json_response_format,
+                        think=json_think,
+                        json_schema=_SQL_RESPONSE_SCHEMA,
+                        response_format_name="sql_agent_sql_generation",
+                        defer_structured_validation=True,
+                    )
+                    validated_data, validated_response = self._enforce_sql_generation_json_contract(
+                        sql_response=unvalidated_response,
+                        sql_gen_prompt=sql_gen_prompt,
+                        model=model,
+                        phase3_timeout=phase3_timeout,
+                        phase3_num_predict=phase3_num_predict,
+                        options=options,
+                        json_response_format=json_response_format,
+                        json_think=json_think,
+                        contract_retries=phase3_contract_retries,
+                        retry_temperature=phase3_contract_retry_temperature,
+                        job_id=job_id,
+                    )
+                    if validated_data is None:
+                        raise ValueError("SQL generation structured-output validation failed")
+                    return validated_response
+
                 llm_call_start = time.time()
                 sql_response = run_sync(
                     cached_sql_generation(
@@ -4255,36 +4395,24 @@ CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
                         context_hash=sql_context_hash,
                         model_config_hash=sql_model_hash,
                         prompt_hash=sql_prompt_hash,
-                        generate_fn=lambda: self.llm_service.call_llm(
-                            prompt=sql_gen_prompt,
-                            timeout=phase3_timeout,
-                            temperature=options.get('temperature', 0.0),
-                            stream=False,
-                            model=model,
-                            num_predict=phase3_num_predict,
-                            num_ctx=options.get('num_ctx'),
-                            top_p=options.get('top_p'),
-                            top_k=options.get('top_k'),
-                            repeat_penalty=options.get('repeat_penalty'),
-                            mirostat=options.get('mirostat'),
-                            mirostat_tau=options.get('mirostat_tau'),
-                            mirostat_eta=options.get('mirostat_eta'),
-                            seed=options.get('seed'),
-                            stop=options.get('stop'),
-                            format=json_response_format,
-                            think=json_think,
-                        ),
+                        generate_fn=_generate_validated_sql_response,
                     )
                 )
                 llm_call_duration = time.time() - llm_call_start
                 if job_id:
-                    self.logger.info(f"[{job_id}]  PHASE 3: LLM response received in {llm_call_duration:.2f}s at {time.strftime('%H:%M:%S')}")
+                    self.logger.info(
+                        f"[{job_id}]  PHASE 3: LLM response received in {llm_call_duration:.2f}s at {time.strftime('%H:%M:%S')}"
+                    )
             except Exception as e:
                 llm_call_duration = time.time() - llm_call_start
                 if job_id:
-                    self.logger.error(f"[{job_id}] PHASE 3: LLM call failed after {llm_call_duration:.2f}s: {type(e).__name__}: {e}")
+                    self.logger.error(
+                        f"[{job_id}] PHASE 3: LLM call failed after {llm_call_duration:.2f}s: {type(e).__name__}: {e}"
+                    )
                     self.logger.error(f"[{job_id}]  PHASE 3: Error during SQL Generation phase LLM call")
-                    self.logger.error(f"[{job_id}]  PHASE 3: Prompt was {prompt_size} chars, tool results were {tool_results_size} chars")
+                    self.logger.error(
+                        f"[{job_id}]  PHASE 3: Prompt was {prompt_size} chars, tool results were {tool_results_size} chars"
+                    )
                 raise
             # NOTE: `llm_service.call_llm(...)` returns a plain string response for Phase 3.
             # Do not attempt to access any response dict fields here.
@@ -4304,7 +4432,6 @@ CRITICAL OUTPUT REQUIREMENT (MUST FOLLOW):
             phase3_duration = time.time() - phase3_start
             if job_id:
                 self.logger.info(f"[{job_id}]  PHASE 3: SQL Generation completed in {phase3_duration:.2f}s total")
-                self.logger.debug(f"[{job_id}] SQL generation response: {sql_response[:200]}...")
 
             if not sql_data:
                 if self._requires_regional_pm25_cannot_answer(question):
@@ -4330,7 +4457,7 @@ The request asks for regional PM2.5 aggregation, but the PM2.5 source data is av
                         "Inferring region through an unrelated country-name join would be unsafe."
                     )
                     system_prompt_full = discovery_template + "\n\n---\n\n" + sql_gen_template
-                    system_context = self.context_summary if hasattr(self, 'context_summary') else ""
+                    system_context = self.context_summary if hasattr(self, "context_summary") else ""
                     combined_prompt_full = discovery_prompt + "\n\n---\n\n" + sql_gen_prompt
                     self._save_response(
                         question=question,
@@ -4360,12 +4487,12 @@ The request asks for regional PM2.5 aggregation, but the PM2.5 source data is av
                 return {
                     "success": False,
                     "question": question,
-                    "error": f"SQL generation JSON contract failed. Response: {sql_response[:200]}",
-                    "job_id": job_id
+                    "error": "SQL generation structured-output validation failed",
+                    "job_id": job_id,
                 }
-            
+
             # Handle cannot_answer
-            if sql_data.get('decision') == "cannot_answer":
+            if sql_data.get("decision") == "cannot_answer":
                 # Build comprehensive thinking block with all phases
                 thinking_full = f"""JSON-STRUCTURED FLOW (Cannot Answer)
 
@@ -4381,23 +4508,19 @@ PHASE 3 - ANALYSIS (Cannot Answer):
 CONCLUSION:
 The LLM correctly determined that the requested data does not exist in the database.
 """
-                
+
                 # Extract analysis if available
-                analysis = sql_data.get('thinking', {}).get('analysis') if isinstance(sql_data.get('thinking'), dict) else None
-                if not analysis:
-                    analysis = "Insufficient data in database"
-                
-                analysis_text = analysis or "Insufficient data in database"
+                analysis_text = str(sql_data.get("error") or "Insufficient data in database")
                 # Add region limitation hint when the question requests regional aggregation.
                 if "region" in (question or "").lower() and "region" not in (analysis_text or "").lower():
                     analysis_text = f"{analysis_text}. Region-level data is not available in the schema"
                 answer = f"Cannot Answer: {analysis_text}"
-                
+
                 # Save response
                 system_prompt_full = discovery_template + "\n\n---\n\n" + sql_gen_template
-                system_context = self.context_summary if hasattr(self, 'context_summary') else ""
+                system_context = self.context_summary if hasattr(self, "context_summary") else ""
                 combined_prompt_full = discovery_prompt + "\n\n---\n\n" + sql_gen_prompt
-                
+
                 self._save_response(
                     question=question,
                     answer=answer,
@@ -4411,29 +4534,29 @@ The LLM correctly determined that the requested data does not exist in the datab
                     combined_prompt=combined_prompt_full,
                     learned_context="",
                     thinking_with_tools=thinking_full,
-                    request_metadata=request_metadata  # Task 1.28
+                    request_metadata=request_metadata,  # Task 1.28
                 )
-                
+
                 return {
                     "success": True,
                     "question": question,
                     "answer": answer,
                     "sql_query": "",
                     "thinking": thinking_full,
-                    "job_id": job_id
+                    "job_id": job_id,
                 }
-            
+
             # Extract SQL query
-            sql_query = sql_data.get('sql_query', '')
-            
+            sql_query = sql_data.get("sql_query", "")
+
             # GUARDRAIL: Validate SQL is not empty/invalid before proceeding
-            sql_query_clean = sql_query.strip() if sql_query else ''
-            if not sql_query_clean or sql_query_clean.lower() in ['null', 'none', 'n/a']:
+            sql_query_clean = sql_query.strip() if sql_query else ""
+            if not sql_query_clean or sql_query_clean.lower() in ["null", "none", "n/a"]:
                 if job_id:
                     self.logger.warning(f"[{job_id}]   GUARDRAIL: JSON-structured flow returned empty/invalid SQL")
                     self.logger.info(f"[{job_id}] Tool results were available but model did not generate SQL")
                     self.logger.info(f"[{job_id}] This suggests input overload or schema mismatch")
-                
+
                 # Build detailed error response with diagnostics
                 thinking_full = f"""JSON-STRUCTURED FLOW (No SQL Generated)
 
@@ -4458,30 +4581,30 @@ LIKELY CAUSES:
 RECOMMENDATION:
 Use structured JSON tool outputs with precomputed join plans (see context_summary.md items 1-4)
 """
-                
+
                 return {
                     "success": False,
                     "question": question,
                     "error": "JSON-structured flow did not generate SQL (guardrail triggered)",
                     "thinking": thinking_full,
-                    "job_id": job_id
+                    "job_id": job_id,
                 }
-            
+
             # Basic SQL validation: must start with SELECT or WITH (for CTEs)
-            if not re.match(r'^\s*(SELECT|WITH)\s+', sql_query_clean, re.IGNORECASE):
+            if not re.match(r"^\s*(SELECT|WITH)\s+", sql_query_clean, re.IGNORECASE):
                 if job_id:
                     self.logger.warning(f"[{job_id}]   GUARDRAIL: Generated SQL does not start with SELECT or WITH")
                 return {
                     "success": False,
                     "question": question,
                     "error": f"Invalid SQL generated: {sql_query_clean[:100]}",
-                    "job_id": job_id
+                    "job_id": job_id,
                 }
-            
+
             # Log SQL extraction
             if job_id:
                 self.logger.info(f"[{job_id}]  SQL EXTRACTED: {sql_query}")
-            
+
             # Normalize SQL before execution (fixes CTE intersection queries, UNION ALL, etc.)
             sql_query = self._prepare_sql_for_execution(sql_query, job_id)
 
@@ -4556,11 +4679,11 @@ Use structured JSON tool outputs with precomputed join plans (see context_summar
                 sql_query = self._ensure_requested_nonzero_metric_filter(question, sql_query, job_id)
             except Exception:
                 pass
-            
+
             # ===== PHASE 4: SQL EXECUTION =====
             if job_id:
                 self.logger.info(f"[{job_id}]   PHASE 4: SQL Execution")
-            
+
             # Execute SQL query using self.db.run() (same as direct flow)
             try:
                 # Preflight: generate context-driven candidates and probe for non-zero rows
@@ -4574,7 +4697,7 @@ Use structured JSON tool outputs with precomputed join plans (see context_summar
                         prepared_cand = self._prepare_sql_for_execution(cand, job_id)
                         normalized_candidates.append(prepared_cand)
                     candidates = normalized_candidates
-                    
+
                     for idx, cand in enumerate(candidates):
                         if self._probe_sql_nonzero(cand):
                             chosen_sql = cand
@@ -4590,7 +4713,7 @@ Use structured JSON tool outputs with precomputed join plans (see context_summar
                 except Exception as _e:
                     # Fallback to original SQL on planner error
                     pass
-                
+
                 # CRITICAL FIX: Ensure temporal alignment is preserved for multi-table JOINs
                 # This fixes the AT1.2fr temporal alignment issue where temporal equalities are stripped
                 try:
@@ -4611,27 +4734,32 @@ Use structured JSON tool outputs with precomputed join plans (see context_summar
                 sql_result = self.db.run(chosen_sql)
                 if job_id:
                     self.logger.info(f"[{job_id}] SQL execution successful")
-                    self.logger.debug(f"[{job_id}] Result: {sql_result[:200] if len(str(sql_result)) > 200 else sql_result}")
-                
+                    self.logger.debug(
+                        f"[{job_id}] Result: {sql_result[:200] if len(str(sql_result)) > 200 else sql_result}"
+                    )
+
                 # Parse result to count rows (sql_result is a formatted string)
-                result_lines = str(sql_result).strip().split('\n')
+                result_lines = str(sql_result).strip().split("\n")
                 row_count = max(0, len(result_lines) - 1)  # Subtract header row
-                
+
                 # If zero rows, compute availability diagnostics (best-effort)
                 availability_note = ""
                 try:
                     if row_count == 0:
                         import re as _re
+
                         countries = []
                         m = _re.search(r"\bIN\s*\(([^)]*)\)", chosen_sql)
                         if m:
                             vals = m.group(1)
-                            for part in vals.split(','):
+                            for part in vals.split(","):
                                 p = part.strip().strip("'\"")
                                 if p:
                                     countries.append(p)
                         tables_used = []
-                        for mm in _re.finditer(r"\bFROM\s+([a-zA-Z0-9_]+)|\bJOIN\s+([a-zA-Z0-9_]+)", chosen_sql, flags=_re.IGNORECASE):
+                        for mm in _re.finditer(
+                            r"\bFROM\s+([a-zA-Z0-9_]+)|\bJOIN\s+([a-zA-Z0-9_]+)", chosen_sql, flags=_re.IGNORECASE
+                        ):
                             t = mm.group(1) or mm.group(2)
                             if t and t not in tables_used:
                                 tables_used.append(t)
@@ -4655,16 +4783,27 @@ Use structured JSON tool outputs with precomputed join plans (see context_summar
                                     if table_info:
                                         # Look for columns that might be entity identifiers
                                         import re as _re_col
-                                        for line in table_info.split('\n'):
-                                            col_match = _re_col.search(r'(\w+)\s+[A-Z]+', line)
+
+                                        for line in table_info.split("\n"):
+                                            col_match = _re_col.search(r"(\w+)\s+[A-Z]+", line)
                                             if col_match:
                                                 col_name = col_match.group(1).lower()
                                                 # Check if column looks like an entity identifier
-                                                if any(pattern in col_name for pattern in ['_code', '_id', 'code', 'identifier', '_name', 'name']):
+                                                if any(
+                                                    pattern in col_name
+                                                    for pattern in [
+                                                        "_code",
+                                                        "_id",
+                                                        "code",
+                                                        "identifier",
+                                                        "_name",
+                                                        "name",
+                                                    ]
+                                                ):
                                                     entity_cols.append(col_match.group(1))
                                 except Exception:
                                     pass
-                                
+
                                 for ctry in countries[:3]:
                                     ok = False
                                     # Try each discovered entity identifier column
@@ -4677,17 +4816,21 @@ Use structured JSON tool outputs with precomputed join plans (see context_summar
                                             continue
                                     if not ok:
                                         # If exact match fails, try LIKE pattern on name-like columns
-                                        name_cols = [col for col in entity_cols if 'name' in col.lower()]
+                                        name_cols = [col for col in entity_cols if "name" in col.lower()]
                                         for name_col in name_cols:
                                             try:
-                                                result = self.db.run(f"SELECT 1 FROM {tname} WHERE {name_col} LIKE '%{ctry}%' LIMIT 1;")
+                                                result = self.db.run(
+                                                    f"SELECT 1 FROM {tname} WHERE {name_col} LIKE '%{ctry}%' LIMIT 1;"
+                                                )
                                                 if result:
                                                     ok = True
                                                     break
                                             except Exception:
                                                 ok = False
                                     present.append((ctry, ok))
-                                diag = f"{tname}: latest={latest_year or 'n/a'}, present={present if countries else 'n/a'}"
+                                diag = (
+                                    f"{tname}: latest={latest_year or 'n/a'}, present={present if countries else 'n/a'}"
+                                )
                                 diag_lines.append(diag)
                             except Exception:
                                 continue
@@ -4695,27 +4838,29 @@ Use structured JSON tool outputs with precomputed join plans (see context_summar
                             availability_note = "\nAVAILABILITY: " + "; ".join(diag_lines)
                 except Exception:
                     availability_note = ""
-                
+
             except Exception as e:
                 if job_id:
                     # This failure may be recoverable via reconnect or alternate candidate plans.
                     # Reserve ERROR for unrecoverable job failures to avoid false “error” signals in validation.
                     self.logger.warning(f"[{job_id}] SQL execution failed (will attempt recovery): {e}")
                 err = str(e)
-                
+
                 # First, attempt a quick DB reconnect on transient connection errors (e.g., MySQL 2006)
                 transient_errors = ("server has gone away", "ConnectionResetError", "2006")
                 reconnected = False
                 try:
                     if any(t in err for t in transient_errors):
                         if job_id:
-                            self.logger.warning(f"[{job_id}] Detected transient DB error, attempting reconnect and retry of chosen SQL")
+                            self.logger.warning(
+                                f"[{job_id}] Detected transient DB error, attempting reconnect and retry of chosen SQL"
+                            )
                         # Recreate SQLDatabase connection
                         self.db = SQLDatabase.from_uri(self._langchain_db_uri())
                         reconnected = True
                         # Retry the originally chosen SQL
                         sql_result = self.db.run(chosen_sql)
-                        result_lines = str(sql_result).strip().split('\n')
+                        result_lines = str(sql_result).strip().split("\n")
                         row_count = max(0, len(result_lines) - 1)
                         # Success after reconnect
                         availability_note = ""
@@ -4725,12 +4870,12 @@ Use structured JSON tool outputs with precomputed join plans (see context_summar
                     # Reconnect retry failed; proceed to alternative candidates
                     if job_id:
                         self.logger.warning(f"[{job_id}] Reconnect retry failed (will attempt recovery): {re_err}")
-                
+
                 # If still failing (not reconnected successfully or retry failed), try remaining candidate plans
-                if 'row_count' not in locals():
+                if "row_count" not in locals():
                     try:
-                        tried = set([chosen_sql.strip()]) if 'chosen_sql' in locals() else set()
-                        if 'candidates' in locals() and candidates:
+                        tried = set([chosen_sql.strip()]) if "chosen_sql" in locals() else set()
+                        if "candidates" in locals() and candidates:
                             if job_id:
                                 self.logger.info(f"[{job_id}] Attempting next-best candidate plans after failure")
                             zero_row_candidate = None
@@ -4740,54 +4885,66 @@ Use structured JSON tool outputs with precomputed join plans (see context_summar
                                     continue
                                 # Normalize candidate before trying
                                 norm_cand, norm_changes = normalize_sql(cand, job_id)
-                                if norm_changes['normalized'] and job_id:
-                                    self.logger.debug(f"[{job_id}] Candidate #{idx} normalized ({len(norm_changes['changes'])} changes)")
+                                if norm_changes["normalized"] and job_id:
+                                    self.logger.debug(
+                                        f"[{job_id}] Candidate #{idx} normalized ({len(norm_changes['changes'])} changes)"
+                                    )
                                 cand = norm_cand
                                 try:
                                     test_result = self.db.run(cand)
-                                    test_lines = str(test_result).strip().split('\\n')
+                                    test_lines = str(test_result).strip().split("\\n")
                                     test_rows = max(0, len(test_lines) - 1)
                                     if test_rows > 0:
                                         chosen_sql = cand
                                         sql_result = test_result
                                         row_count = test_rows
-                                        join_advice = advice[: idx + 1] if 'advice' in locals() else []
+                                        join_advice = advice[: idx + 1] if "advice" in locals() else []
                                         availability_note = ""
                                         if job_id:
-                                            self.logger.info(f"[{job_id}]  Candidate #{idx+1} succeeded (rows={row_count})")
+                                            self.logger.info(
+                                                f"[{job_id}]  Candidate #{idx + 1} succeeded (rows={row_count})"
+                                            )
                                         break
                                     if zero_row_candidate is None:
                                         zero_row_candidate = (cand, test_result)
-                                        zero_row_advice = advice[: idx + 1] if 'advice' in locals() else []
+                                        zero_row_advice = advice[: idx + 1] if "advice" in locals() else []
                                         if job_id:
-                                            self.logger.debug(f"[{job_id}] Candidate #{idx+1} returned 0 rows; continuing search")
+                                            self.logger.debug(
+                                                f"[{job_id}] Candidate #{idx + 1} returned 0 rows; continuing search"
+                                            )
                                 except Exception as cand_err:
                                     if job_id:
-                                        self.logger.debug(f"[{job_id}] Candidate #{idx+1} failed: {cand_err}")
+                                        self.logger.debug(f"[{job_id}] Candidate #{idx + 1} failed: {cand_err}")
                                     continue
                             else:
                                 if zero_row_candidate is not None:
                                     chosen_sql, sql_result = zero_row_candidate
-                                    result_lines = str(sql_result).strip().split('\n')
+                                    result_lines = str(sql_result).strip().split("\n")
                                     row_count = max(0, len(result_lines) - 1)
                                     join_advice = zero_row_advice
                                     availability_note = ""
                                     if job_id:
-                                        self.logger.info(f"[{job_id}] Fallback candidate returned 0 rows after all recovery options were exhausted")
+                                        self.logger.info(
+                                            f"[{job_id}] Fallback candidate returned 0 rows after all recovery options were exhausted"
+                                        )
                     except Exception as cand_outer:
                         if job_id:
-                            self.logger.warning(f"[{job_id}] Error while testing candidates (will continue if possible): {cand_outer}")
-                
+                            self.logger.warning(
+                                f"[{job_id}] Error while testing candidates (will continue if possible): {cand_outer}"
+                            )
+
                 # If still no success, try the join-keys/type autofix once as a last resort
-                if 'row_count' not in locals():
+                if "row_count" not in locals():
                     try:
                         retry_sql, fixed2 = self._autofix_join_keys(sql_query, job_id, sql_error=err)
                         if fixed2 and retry_sql != sql_query:
                             if job_id:
-                                self.logger.info(f"[{job_id}] Retrying after auto-fix of join keys/types (fallback path)")
+                                self.logger.info(
+                                    f"[{job_id}] Retrying after auto-fix of join keys/types (fallback path)"
+                                )
                             sql_query = retry_sql
                             sql_result = self.db.run(sql_query)
-                            result_lines = str(sql_result).strip().split('\\n')
+                            result_lines = str(sql_result).strip().split("\\n")
                             row_count = max(0, len(result_lines) - 1)
                             chosen_sql = sql_query
                             availability_note = ""
@@ -4800,63 +4957,41 @@ Use structured JSON tool outputs with precomputed join plans (see context_summar
                             "question": question,
                             "error": f"SQL execution error: {err}",
                             "sql_query": sql_query,
-                            "job_id": job_id
+                            "job_id": job_id,
                         }
-            
-            # Prepare join plan string (avoid backslashes inside f-string expressions)
-            join_advice_str = ("\n".join(['- ' + a for a in join_advice]) if join_advice else 'None')
-            
+
             # Extract query refinement suggestions from tool results
             recommendations = []
             try:
                 for tool_result in tool_results:
-                    if tool_result.get('function') == 'structured_context_search':
-                        result_data = tool_result.get('result', {})
+                    if tool_result.get("function") == "structured_context_search":
+                        result_data = tool_result.get("result", {})
                         if isinstance(result_data, dict):
-                            refinement_suggestions = result_data.get('query_refinement_suggestions', [])
+                            refinement_suggestions = result_data.get("query_refinement_suggestions", [])
                             if refinement_suggestions:
                                 recommendations.extend(refinement_suggestions)
             except Exception as e:
                 if job_id:
                     self.logger.debug(f"[{job_id}] Could not extract recommendations: {e}")
-            
-            # Format recommendations section
-            recommendations_section = ""
-            if recommendations:
-                recommendations_section = "\n\n--- QUERY REFINEMENT SUGGESTIONS ---\n"
-                for idx, rec in enumerate(recommendations[:5], 1):  # Top 5
-                    recommendations_section += f"{idx}. {rec}\n"
-                recommendations_section += "---\n"
-            
-            # Format thinking for display
-            thinking_text = f"""JSON-STRUCTURED FLOW
 
-PHASE 1 - DISCOVERY:
-{json.dumps(discovery_data, indent=2)}
+            if job_id:
+                self.logger.info(
+                    "[%s] Structured SQL complete: tools=%d rows=%d join_notes=%d availability=%s",
+                    job_id,
+                    len(tool_results),
+                    row_count,
+                    len(join_advice),
+                    bool(availability_note),
+                )
 
-PHASE 2 - TOOL EXECUTION:
-{json.dumps(tool_results, indent=2)}
-
-PHASE 3 - SQL GENERATION:
-{json.dumps(sql_data, indent=2)}
-
-PHASE 4 - SQL EXECUTION:
-Rows returned: {row_count}
-JOIN PLAN:
-{join_advice_str}
-{availability_note}
-{recommendations_section}
-"""
-            
-            # Keep diagnostic reasoning in the dedicated thinking field only.
-            # The API answer is user-visible and must not leak internal flow state.
+            # The API answer contains only the SQL and execution result.
             final_answer = self._format_user_visible_sql_answer(chosen_sql, sql_result)
-            
+
             # Save response to file (for /job/{job_id} endpoint)
             system_prompt_full = discovery_template + "\n\n---\n\n" + sql_gen_template
-            system_context = self.context_summary if hasattr(self, 'context_summary') else ""
+            system_context = self.context_summary if hasattr(self, "context_summary") else ""
             combined_prompt_full = discovery_prompt + "\n\n---\n\n" + sql_gen_prompt
-            
+
             self._save_response(
                 question=question,
                 answer=final_answer,
@@ -4869,8 +5004,8 @@ JOIN PLAN:
                 system_context=system_context,
                 combined_prompt=combined_prompt_full,
                 learned_context="",
-                thinking_with_tools=thinking_text,
-                request_metadata=request_metadata  # Task 1.28
+                thinking_with_tools="",
+                request_metadata=request_metadata,  # Task 1.28
             )
 
             if self.learning_enabled and self.query_learner and chosen_sql:
@@ -4880,7 +5015,7 @@ JOIN PLAN:
                         question=question,
                         sql_query=chosen_sql,
                         success=True,
-                        thinking=thinking_text[:500] if thinking_text else None,
+                        thinking=None,
                         tables_used=tables_used,
                         job_id=job_id,
                     )
@@ -4891,13 +5026,13 @@ JOIN PLAN:
                         self.logger.warning(f"[{job_id}] Failed to record query for learning: {e}")
                     else:
                         self.logger.warning(f"Failed to record query for learning: {e}")
-            
+
             # Parse SQL results into data array for job completion check
             # Get actual query results using db_manager for proper data extraction
             data = []
             try:
                 # Use db_manager to get results as list of dicts, then convert to list of tuples
-                if hasattr(self, 'db_manager') and self.db_manager:
+                if hasattr(self, "db_manager") and self.db_manager:
                     try:
                         raw_data = self.db_manager.execute_query(chosen_sql)
                         if raw_data:
@@ -4911,21 +5046,24 @@ JOIN PLAN:
                     except Exception as db_err:
                         if job_id:
                             self.logger.debug(f"[{job_id}] Could not get data via db_manager: {db_err}")
-                
+
                 # Fallback: Try to parse from sql_result string if db_manager failed or returned empty
                 if not data and sql_result:
                     sql_result_str = str(sql_result).strip()
                     if job_id:
-                        self.logger.debug(f"[{job_id}] Attempting to parse sql_result (length: {len(sql_result_str)}, starts with '[': {sql_result_str[:50] if len(sql_result_str) > 50 else sql_result_str})")
-                    
+                        self.logger.debug(
+                            f"[{job_id}] Attempting to parse sql_result (length: {len(sql_result_str)}, starts with '[': {sql_result_str[:50] if len(sql_result_str) > 50 else sql_result_str})"
+                        )
+
                     # Try to parse as Python list format (e.g., [('value1', 'value2'), ...])
-                    if sql_result_str.startswith('['):
+                    if sql_result_str.startswith("["):
                         import ast
+
                         try:
                             # Handle Decimal objects by converting to strings first
                             # Replace Decimal('...') with string representation
                             data_str_clean = re.sub(r"Decimal\('([^']+)'\)", r"'\1'", sql_result_str)
-                            
+
                             parsed = ast.literal_eval(data_str_clean)
                             if isinstance(parsed, list):
                                 # Convert string numbers back to proper format
@@ -4938,7 +5076,7 @@ JOIN PLAN:
                                             if isinstance(item, str):
                                                 try:
                                                     # Try int first, then float
-                                                    if '.' in item:
+                                                    if "." in item:
                                                         converted_row.append(float(item))
                                                     else:
                                                         converted_row.append(int(item))
@@ -4951,31 +5089,34 @@ JOIN PLAN:
                                         final_data.append(row)
                                 data = final_data
                                 if job_id:
-                                    self.logger.info(f"[{job_id}]  Data parsed from sql_result string: {len(data)} rows")
+                                    self.logger.info(
+                                        f"[{job_id}]  Data parsed from sql_result string: {len(data)} rows"
+                                    )
                         except (ValueError, SyntaxError) as parse_err:
                             if job_id:
                                 self.logger.warning(f"[{job_id}] Failed to parse sql_result as list: {parse_err}")
-                    
+
                     # If not a list, try to parse table format (LangChain SQLDatabase format)
-                    if not data and '\n' in sql_result_str:
-                        lines = sql_result_str.split('\n')
+                    if not data and "\n" in sql_result_str:
+                        lines = sql_result_str.split("\n")
                         if len(lines) > 1:
                             # Skip header row, parse data rows
                             for line in lines[1:]:
-                                if line.strip() and not line.strip().startswith('-'):
+                                if line.strip() and not line.strip().startswith("-"):
                                     # Try to split by | or tab
-                                    parts = [p.strip() for p in line.split('|') if p.strip()]
+                                    parts = [p.strip() for p in line.split("|") if p.strip()]
                                     if parts:
                                         data.append(tuple(parts))
                             if data and job_id:
                                 self.logger.info(f"[{job_id}]  Data parsed from table format: {len(data)} rows")
-                        
+
             except Exception as e:
                 if job_id:
                     self.logger.warning(f"[{job_id}] Could not parse SQL results into data array: {e}")
                     import traceback
+
                     self.logger.debug(f"[{job_id}] Traceback: {traceback.format_exc()}")
-            
+
             # Return in same format as direct flow, with recommendations added
             return {
                 "success": True,
@@ -4983,14 +5124,13 @@ JOIN PLAN:
                 "answer": final_answer,
                 "sql_query": chosen_sql,
                 "data": data,  # Include parsed data for job completion check
-                "thinking": thinking_text,
                 "system_prompt": system_prompt_full,
                 "system_context": system_context,
                 "combined_prompt": combined_prompt_full,
                 "recommendations": recommendations if recommendations else None,  # NEW: Add recommendations to response
-                "job_id": job_id
+                "job_id": job_id,
             }
-            
+
         except Exception as e:
             if job_id:
                 self.logger.error(f"[{job_id}] JSON-structured query failed: {e}", exc_info=True)
@@ -4998,35 +5138,35 @@ JOIN PLAN:
                 "success": False,
                 "question": question,
                 "error": f"JSON-structured query error: {str(e)}",
-                "job_id": job_id
+                "job_id": job_id,
             }
 
     def _correct_misspellings(self, question: str, job_id: Optional[str] = None) -> Tuple[str, bool]:
         """
         Use LLM to correct misspellings and formatting issues in the question
-        
+
         Args:
             question: Original question with potential misspellings
             job_id: Job ID for logging (optional)
-        
+
         Returns:
             (corrected_question, was_corrected) tuple
         """
         # Check if misspelling correction is enabled
-        correction_enabled = self.config.get('agent', {}).get('correct_misspellings', True)
+        correction_enabled = self.config.get("agent", {}).get("correct_misspellings", True)
         if not correction_enabled:
             return question, False
-        
+
         try:
             # Get LLM config
-            llm_config = getattr(self, '_llm_config', {})
-            base_url = llm_config.get('base_url')
-            model = llm_config.get('model')
+            llm_config = getattr(self, "_llm_config", {})
+            base_url = llm_config.get("base_url")
+            model = llm_config.get("model")
             if not base_url:
                 raise ValueError("LLM base_url not configured")
             if not model:
                 raise ValueError("LLM model not configured")
-            
+
             # Simple prompt for quick correction
             correction_prompt = f"""Correct any misspellings, typos, or formatting issues in this database query question.
 Return ONLY the corrected question, nothing else. Do not add explanations or comments.
@@ -5035,12 +5175,15 @@ IMPORTANT: Do NOT change any numeric values (numbers must remain exactly the sam
 Original question: {question}
 
 Corrected question:"""
-            
+
             correction_timeout = self._safe_int(
                 self._get_model_override(
                     model,
                     "misspelling_correction_timeout",
-                    self.config.get('agent.misspelling_correction_timeout', self.config.get('llm.query_timeout', self.config.get('llm.timeout', 240)))
+                    self.config.get(
+                        "agent.misspelling_correction_timeout",
+                        self.config.get("llm.query_timeout", self.config.get("llm.timeout", 240)),
+                    ),
                 ),
                 240,
             )
@@ -5048,14 +5191,14 @@ Corrected question:"""
                 self._get_model_override(
                     model,
                     "misspelling_correction_temperature",
-                    self.config.get('agent.misspelling_correction_temperature', 0.1),
+                    self.config.get("agent.misspelling_correction_temperature", 0.1),
                 )
             )
             correction_num_predict = self._safe_int(
                 self._get_model_override(
                     model,
                     "misspelling_correction_num_predict",
-                    self.config.get('agent.misspelling_correction_num_predict', 512),
+                    self.config.get("agent.misspelling_correction_num_predict", 512),
                 ),
                 512,
             )
@@ -5063,7 +5206,7 @@ Corrected question:"""
                 self._get_model_override(
                     model,
                     "misspelling_correction_num_ctx",
-                    self.config.get('agent.misspelling_correction_num_ctx', 2048),
+                    self.config.get("agent.misspelling_correction_num_ctx", 2048),
                 ),
                 2048,
             )
@@ -5076,19 +5219,20 @@ Corrected question:"""
                 num_predict=correction_num_predict,
                 num_ctx=correction_num_ctx,
             ).strip()
-            
+
             # Clean up the response (remove any markdown, quotes, etc.)
             corrected = corrected.strip('"').strip("'").strip()
             # Remove markdown code blocks if present
-            if corrected.startswith('```'):
-                corrected = corrected.split('```')[1]
-                if corrected.startswith('\n'):
+            if corrected.startswith("```"):
+                corrected = corrected.split("```")[1]
+                if corrected.startswith("\n"):
                     corrected = corrected[1:]
                 corrected = corrected.strip()
-            
+
             # Only use correction if it's different and reasonable length, AND it preserves numeric values
             if corrected and corrected != question and 10 <= len(corrected) <= len(question) * 2:
                 import re as _re_num
+
                 def _nums(s: str) -> list[float]:
                     vals = _re_num.findall(r"\b\d+(?:\.\d+)?\b", s or "")
                     out = []
@@ -5098,9 +5242,12 @@ Corrected question:"""
                         except Exception:
                             continue
                     return out
+
                 if _nums(corrected) != _nums(question):
                     if job_id:
-                        self.logger.info(f"[{job_id}]   Misspelling correction rejected (numeric mismatch): '{question}' -> '{corrected}'")
+                        self.logger.info(
+                            f"[{job_id}]   Misspelling correction rejected (numeric mismatch): '{question}' -> '{corrected}'"
+                        )
                     return question, False
                 if job_id:
                     self.logger.info(f"[{job_id}]   Misspelling correction: '{question}' -> '{corrected}'")
@@ -5110,16 +5257,45 @@ Corrected question:"""
             elif corrected and corrected != question:
                 if job_id:
                     self.logger.debug(f"[{job_id}] Correction rejected (length mismatch): '{corrected}'")
-            
+
         except Exception as e:
             if job_id:
                 self.logger.debug(f"[{job_id}] Misspelling correction failed: {e}")
             else:
                 self.logger.debug(f"Misspelling correction failed: {e}")
-        
+
         return question, False
-    
-    def query(self, question: str, use_history: bool = True, job_id: Optional[str] = None, job_manager: Optional[JobManager] = None, request_metadata: Optional[Dict[str, Any]] = None, agent_strategy: Optional[str] = None) -> Dict[str, Any]:
+
+    def query(
+        self,
+        question: str,
+        use_history: bool = True,
+        job_id: Optional[str] = None,
+        job_manager: Optional[JobManager] = None,
+        request_metadata: Optional[Dict[str, Any]] = None,
+        agent_strategy: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Run a query and enforce the public non-disclosure boundary."""
+        return self._sanitize_public_result(
+            self._query_internal(
+                question,
+                use_history=use_history,
+                job_id=job_id,
+                job_manager=job_manager,
+                request_metadata=request_metadata,
+                agent_strategy=agent_strategy,
+            )
+        )
+
+    def _query_internal(
+        self,
+        question: str,
+        use_history: bool = True,
+        job_id: Optional[str] = None,
+        job_manager: Optional[JobManager] = None,
+        request_metadata: Optional[Dict[str, Any]] = None,
+        agent_strategy: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
         Query the database using natural language via direct Ollama HTTP API
 
@@ -5143,20 +5319,24 @@ Corrected question:"""
         # (N1 non-breaking). Resolution happens before the try-block so an invalid
         # explicit strategy is rejected (ValueError) rather than silently ignored.
         from src.agent.agent_strategy_runner import resolve_agent_strategy, run_agent_strategy
+
         _resolved_strategy = resolve_agent_strategy(
-            agent_strategy if agent_strategy is not None
-            else self.config.get("agent.default_strategy", "simple")
+            agent_strategy if agent_strategy is not None else self.config.get("agent.default_strategy", "simple")
         )
         if _resolved_strategy != "simple":
             return run_agent_strategy(
-                self, _resolved_strategy, question,
-                use_history=use_history, job_id=job_id,
-                job_manager=job_manager, request_metadata=request_metadata,
+                self,
+                _resolved_strategy,
+                question,
+                use_history=use_history,
+                job_id=job_id,
+                job_manager=job_manager,
+                request_metadata=request_metadata,
             )
         try:
             # Determine query-flow mode early so expensive pre-processing can be model-scoped.
-            query_flow_mode = self._llm_config.get('query_flow_mode', 'direct')
-            model_name = self._llm_config.get('model', '')
+            query_flow_mode = self._llm_config.get("query_flow_mode", "direct")
+            model_name = self._llm_config.get("model", "")
 
             # Start progress tracking before any optional LLM pre-processing.
             # This keeps /health honest even when correction or model setup is slow.
@@ -5164,7 +5344,7 @@ Corrected question:"""
 
             # Optional model-scoped override to skip LLM misspelling correction before JSON flow.
             # This avoids an extra LLM round-trip that can dominate latency for some models.
-            skip_correction = bool(self._get_model_override(model_name, 'skip_misspelling_correction', False))
+            skip_correction = bool(self._get_model_override(model_name, "skip_misspelling_correction", False))
 
             # Correct misspellings before processing unless explicitly skipped for this model.
             original_question = question
@@ -5194,8 +5374,8 @@ Corrected question:"""
 
             # ===== QUERY FLOW SWITCH =====
             # Check if JSON-structured flow is enabled
-            
-            if query_flow_mode == 'json-structured':
+
+            if query_flow_mode == "json-structured":
                 # Use new JSON-structured flow with explicit tool calling phases
                 if job_id:
                     self.logger.info(f"[{job_id}]  Using JSON-STRUCTURED flow (enforced tool calling)")
@@ -5208,54 +5388,54 @@ Corrected question:"""
                     # Ensure busy flag is always cleared for JSON-structured flow
                     # The structured path previously returned early without stopping progress
                     self._query_progress.stop()
-            
+
             # Use traditional direct flow (either as primary or fallback)
             if job_id:
                 self.logger.info(f"[{job_id}]  Using DIRECT flow (prose-based)")
-            
+
             self._update_progress("Building prompt...", job_id, job_manager)
-            
+
             import json
-            
+
             # Build prompt with context
             prompt_parts = []
-            
+
             # Add context only on first query
             if not self.chat_history:
                 # Build base prompt with configurable separator
-                db_context_announcement = self.config.get('agent', {}).get('database_context_announcement', '\n\n')
+                db_context_announcement = self.config.get("agent", {}).get("database_context_announcement", "\n\n")
                 base_prompt = self.system_prompt + db_context_announcement + self.context_summary
-                
+
                 # Augment with learned context if learning is enabled
                 if self.learning_enabled and self.query_learner:
                     base_prompt = self.query_learner.augment_prompt(base_prompt, question)
                     if job_id:
                         self.logger.info(f"[{job_id}] Augmented prompt with learned context")
-                
+
                 prompt_parts.append(base_prompt)
-            
+
             # Add history if requested
             if use_history and self.chat_history:
                 for i, msg in enumerate(self.chat_history[-4:]):  # Last 2 Q&A pairs
-                    if hasattr(msg, 'content'):
+                    if hasattr(msg, "content"):
                         prompt_parts.append(msg.content)
-            
+
             # Add current question
             prompt_parts.append(f"Question: {question}")
             prompt_parts.append("Please write a SQL query to answer this question.")
-            
+
             full_prompt = "\n\n".join(prompt_parts)
-            
+
             # ===== PROMPT VERIFICATION LOGGING =====
             # Calculate token estimates (rough: 1 token ≈ 4 chars)
             system_prompt_tokens = len(self.system_prompt) // 4
             system_context_tokens = len(self.context_summary) // 4
             combined_prompt_tokens = len(full_prompt) // 4
-            
+
             # Get context window from config
-            llm_config = getattr(self, '_llm_config', {})
-            context_window = llm_config.get('context_window', 8192)
-            
+            llm_config = getattr(self, "_llm_config", {})
+            context_window = llm_config.get("context_window", 8192)
+
             # Log comprehensive prompt information
             log_prefix = f"[{job_id}]" if job_id else ""
             self.logger.info(f"{log_prefix} ===== PROMPT VERIFICATION =====")
@@ -5264,7 +5444,9 @@ Corrected question:"""
             self.logger.info(f"{log_prefix}   Size: {len(self.system_prompt)} chars (~{system_prompt_tokens} tokens)")
             self.logger.info(f"{log_prefix} System Context:")
             self.logger.info(f"{log_prefix}   Source: cached system context summary")
-            self.logger.info(f"{log_prefix}   Size: {len(self.context_summary)} chars (~{system_context_tokens} tokens)")
+            self.logger.info(
+                f"{log_prefix}   Size: {len(self.context_summary)} chars (~{system_context_tokens} tokens)"
+            )
             self.logger.info(f"{log_prefix} Combined Prompt:")
             self.logger.info(f"{log_prefix}   Total Size: {len(full_prompt)} chars (~{combined_prompt_tokens} tokens)")
             self.logger.info(f"{log_prefix}   Context Window: {context_window} tokens")
@@ -5272,60 +5454,61 @@ Corrected question:"""
             if combined_prompt_tokens > context_window * 0.9:
                 self.logger.warning(f"{log_prefix}   Prompt using >90% of context window!")
             self.logger.info(f"{log_prefix} ================================")
-            
+
             # Stream response via unified LLM service for progress updates
             self._update_progress("Calling LLM for SQL generation...", job_id, job_manager)
             if job_id:
                 self.logger.info(f"[{job_id}] Calling unified LLM service (streaming)")
             else:
                 self.logger.info("Calling unified LLM service (streaming)")
-            
+
             # Get Ollama connection details from config
-            llm_config = getattr(self, '_llm_config', {})
-            base_url = llm_config.get('base_url')
-            model = llm_config.get('model')
+            llm_config = getattr(self, "_llm_config", {})
+            base_url = llm_config.get("base_url")
+            model = llm_config.get("model")
             if not base_url:
                 raise ValueError("LLM base_url not configured")
             if not model:
                 raise ValueError("LLM model not configured")
-            temperature = llm_config.get('temperature', 0.2)
-            max_tokens = llm_config.get('max_tokens', 8192)
-            context_window = llm_config.get('context_window', 8192)
-            
+            temperature = llm_config.get("temperature", 0.2)
+            max_tokens = llm_config.get("max_tokens", 8192)
+            context_window = llm_config.get("context_window", 8192)
+
             # Build comprehensive options with all LLM parameters
             options = {
                 "temperature": temperature,
                 "num_predict": max_tokens,
                 "num_ctx": context_window,
-                "top_p": llm_config.get('top_p', 0.9),
-                "top_k": llm_config.get('top_k', 40),
-                "repeat_penalty": llm_config.get('repeat_penalty', 1.1),
-                "mirostat": llm_config.get('mirostat', 0),
+                "top_p": llm_config.get("top_p", 0.9),
+                "top_k": llm_config.get("top_k", 40),
+                "repeat_penalty": llm_config.get("repeat_penalty", 1.1),
+                "mirostat": llm_config.get("mirostat", 0),
             }
-            
+
             # Add mirostat parameters if mirostat is enabled
             if options["mirostat"] > 0:
-                options["mirostat_tau"] = llm_config.get('mirostat_tau', 5.0)
-                options["mirostat_eta"] = llm_config.get('mirostat_eta', 0.1)
-            
+                options["mirostat_tau"] = llm_config.get("mirostat_tau", 5.0)
+                options["mirostat_eta"] = llm_config.get("mirostat_eta", 0.1)
+
             # Add seed if specified (for reproducibility)
-            seed = llm_config.get('seed')
+            seed = llm_config.get("seed")
             if seed is not None:
                 options["seed"] = int(seed)
-            
+
             # Add stop sequences if specified
-            stop = llm_config.get('stop', [])
+            stop = llm_config.get("stop", [])
             if stop:
                 # Handle both list and string formats
                 if isinstance(stop, str):
                     try:
                         import json
+
                         stop = json.loads(stop)
                     except Exception:
                         stop = [stop]
 
             # Use configured timeout (default 240s for query operations)
-            timeout = int(self.config.get('llm.query_timeout', '240'))
+            timeout = int(self.config.get("llm.query_timeout", "240"))
 
             # Stream response via unified service and show progress
             ai_response = ""
@@ -5340,20 +5523,20 @@ Corrected question:"""
                     stream=True,
                     num_predict=max_tokens,
                     num_ctx=context_window,
-                    top_p=options['top_p'],
-                    top_k=options['top_k'],
-                    repeat_penalty=options['repeat_penalty'],
-                    mirostat=options['mirostat'],
-                    mirostat_tau=options.get('mirostat_tau', 5.0),
-                    mirostat_eta=options.get('mirostat_eta', 0.1),
+                    top_p=options["top_p"],
+                    top_k=options["top_k"],
+                    repeat_penalty=options["repeat_penalty"],
+                    mirostat=options["mirostat"],
+                    mirostat_tau=options.get("mirostat_tau", 5.0),
+                    mirostat_eta=options.get("mirostat_eta", 0.1),
                     seed=seed,
-                    stop=stop if isinstance(stop, list) and len(stop) > 0 else None
+                    stop=stop if isinstance(stop, list) and len(stop) > 0 else None,
                 )
-                
+
                 # Stream the response and update progress
                 for chunk in response_stream:
                     ai_response += chunk
-                    
+
                     # Update progress every 2 seconds, only if response has grown
                     now = datetime.now()
                     if (now - last_update).total_seconds() >= 2:
@@ -5366,44 +5549,40 @@ Corrected question:"""
                             progress_msg = f"Waiting for LLM response ({elapsed}s)..."
                         self._update_progress(progress_msg, job_id, job_manager)
                         last_update = now
-                
+
                 ai_response = ai_response.strip()
-                
+
             except Exception as e:
                 error_msg = f"LLM request failed: {e}"
                 if job_id:
                     self.logger.error(f"[{job_id}] {error_msg}")
-                return {
-                    "success": False,
-                    "question": question,
-                    "error": error_msg,
-                    "job_id": job_id
-                }
-            
+                return {"success": False, "question": question, "error": error_msg, "job_id": job_id}
+
             # Check for and execute any context queries in the LLM's response
-            ai_response_with_context, context_query_results = self._detect_and_execute_context_queries(ai_response, job_id)
-            
+            ai_response_with_context, context_query_results = self._detect_and_execute_context_queries(
+                ai_response, job_id
+            )
+
             #  AUTO-INJECT field_details for any tables found in search_keywords
             # This ensures LLM has exact column names before generating SQL
             ai_response_with_context, context_query_results = self._auto_inject_field_details(
-                ai_response_with_context, 
-                context_query_results, 
-                job_id
+                ai_response_with_context, context_query_results, job_id
             )
-            
-            # Track full thinking process (includes tool calls and responses for web UI display)
-            full_thinking_with_tool_calls = ai_response_with_context if context_query_results else ai_response
-            
+
             # If context queries were made, provide results back to LLM for refined response
             if context_query_results:
                 if job_id:
-                    self.logger.info(f"[{job_id}] Context queries executed: {len(context_query_results)} result(s). Asking LLM to continue with context...")
+                    self.logger.info(
+                        f"[{job_id}] Context queries executed: {len(context_query_results)} result(s). Asking LLM to continue with context..."
+                    )
                 else:
-                    self.logger.info(f"Context queries executed: {len(context_query_results)} result(s). Asking LLM to continue with context...")
-                
+                    self.logger.info(
+                        f"Context queries executed: {len(context_query_results)} result(s). Asking LLM to continue with context..."
+                    )
+
                 # Build follow-up prompt with context results
                 followup_prompt = f"{full_prompt}\n\n{ai_response_with_context}\n\nNow that you have the context query results, please proceed with generating the SQL query and answer."
-                
+
                 # Call LLM again with context results via unified service
                 try:
                     ai_response = self.llm_service.call_llm(
@@ -5413,14 +5592,14 @@ Corrected question:"""
                         stream=False,
                         num_predict=max_tokens,
                         num_ctx=context_window,
-                        top_p=options['top_p'],
-                        top_k=options['top_k'],
-                        repeat_penalty=options['repeat_penalty'],
-                        mirostat=options['mirostat'],
-                        mirostat_tau=options.get('mirostat_tau', 5.0),
-                        mirostat_eta=options.get('mirostat_eta', 0.1),
+                        top_p=options["top_p"],
+                        top_k=options["top_k"],
+                        repeat_penalty=options["repeat_penalty"],
+                        mirostat=options["mirostat"],
+                        mirostat_tau=options.get("mirostat_tau", 5.0),
+                        mirostat_eta=options.get("mirostat_eta", 0.1),
                         seed=seed,
-                        stop=stop if isinstance(stop, list) and len(stop) > 0 else None
+                        stop=stop if isinstance(stop, list) and len(stop) > 0 else None,
                     )
                     if job_id:
                         self.logger.info(f"[{job_id}] Got refined response from LLM after context query")
@@ -5429,31 +5608,28 @@ Corrected question:"""
                         self.logger.error(f"[{job_id}] Error getting follow-up response: {e}")
                     # Continue with original response if follow-up fails
                     ai_response = ai_response_with_context
-            
+
             # Try to execute any SQL found in response with auto-retry
             sql_query = self._extract_sql_query(ai_response)
-            
+
             # DEBUG: Log extracted SQL
             if job_id and sql_query:
                 self.logger.debug(f"[{job_id}] EXTRACTED SQL: {sql_query[:500]}")
 
-            # Never surface model reasoning to the user: strip <think>/<thinking>
-            # blocks from the raw response before it becomes the user-visible
-            # answer (the full reasoning trace is preserved separately in
-            # full_thinking_with_tool_calls). Prevents <thinking> leaking when SQL
-            # extraction fails and the raw response is returned (W28M-1624).
+            # Never surface model reasoning to the user. Narrow think blocks are
+            # removed before the raw response can become a user-visible answer.
             final_answer = _strip_think(ai_response)
-            max_attempts = int(self.config.get('query.auto_retry_max_attempts', '3'))
-            auto_retry_raw = self.config.get('query.auto_retry_on_error', True)
+            max_attempts = int(self.config.get("query.auto_retry_max_attempts", "3"))
+            auto_retry_raw = self.config.get("query.auto_retry_on_error", True)
             if isinstance(auto_retry_raw, bool):
                 auto_retry_enabled = auto_retry_raw
             else:
-                auto_retry_enabled = str(auto_retry_raw).strip().upper() == 'TRUE'
+                auto_retry_enabled = str(auto_retry_raw).strip().upper() == "TRUE"
             attempt = 0
             sql_execution_succeeded = False
             last_sql_error = None
             schema_validation_retry_attempted = False
-            
+
             # SQL Validation: Check for problematic patterns BEFORE execution
             if sql_query:
                 should_reject, reject_reason = should_reject_sql(sql_query, job_id)
@@ -5462,19 +5638,19 @@ Corrected question:"""
                         self.logger.error(f"[{job_id}] SQL REJECTED: {reject_reason}")
                     else:
                         self.logger.error(f"SQL REJECTED: {reject_reason}")
-                    
+
                     # Check if it's a schema validation error (invented table/column)
                     is_schema_error = "INVENTED TABLE:" in reject_reason or "INVENTED COLUMN:" in reject_reason
-                    
+
                     if is_schema_error and not schema_validation_retry_attempted and auto_retry_enabled:
                         # Give LLM ONE chance to fix it using tools
                         schema_validation_retry_attempted = True
-                        
+
                         if job_id:
                             self.logger.warning(f"[{job_id}] Attempting schema validation retry with tool guidance...")
                         else:
                             self.logger.warning("Attempting schema validation retry with tool guidance...")
-                        
+
                         # Build retry prompt with FULL conversation context + error feedback
                         # CRITICAL: Must include all previous tool calls and results
                         error_feedback = f"""
@@ -5503,14 +5679,16 @@ If you already called field_details above:
 Original question: {question}
 
 NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES:"""
-                        
+
                         # Build full context: original prompt + LLM response with tool calls + error + request to fix
                         # This preserves ALL tool call results so LLM can see what it got before
                         retry_prompt = f"{full_prompt}\n\n{ai_response_with_context}\n\n{error_feedback}"
-                        
+
                         # Update progress
-                        self._update_progress("Schema validation failed - retrying with tool guidance...", job_id, job_manager)
-                        
+                        self._update_progress(
+                            "Schema validation failed - retrying with tool guidance...", job_id, job_manager
+                        )
+
                         # Call LLM again with FULL CONTEXT via unified service
                         retry_response = ""
                         try:
@@ -5520,47 +5698,49 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                                 temperature=temperature,
                                 stream=False,
                                 num_predict=max_tokens,
-                                num_ctx=context_window
+                                num_ctx=context_window,
                             ).strip()
-                            
+
                             # Check for and execute any context queries in retry
-                            retry_with_context, retry_context_results = self._detect_and_execute_context_queries(retry_response, job_id)
-                            
+                            retry_with_context, retry_context_results = self._detect_and_execute_context_queries(
+                                retry_response, job_id
+                            )
+
                             #  AUTO-INJECT field_details in retry path too
                             retry_with_context, retry_context_results = self._auto_inject_field_details(
-                                retry_with_context,
-                                retry_context_results,
-                                job_id
+                                retry_with_context, retry_context_results, job_id
                             )
-                            
+
                             # If context queries were made, give LLM results
                             if retry_context_results:
-                                    if job_id:
-                                        self.logger.info(f"[{job_id}] Retry made {len(retry_context_results)} context queries, providing results...")
-                                    
-                                    # Append retry tool results to the FULL conversation context
-                                    followup_retry = f"{retry_prompt}\n\n{retry_with_context}\n\nNow generate the corrected SQL using the exact names from the context query results above."
-                                    
-                                    retry_response = self.llm_service.call_llm(
-                                        prompt=followup_retry,
-                                        timeout=timeout,
-                                        temperature=temperature,
-                                        stream=False,
-                                        num_predict=max_tokens,
-                                        num_ctx=context_window
-                                    ).strip()
+                                if job_id:
+                                    self.logger.info(
+                                        f"[{job_id}] Retry made {len(retry_context_results)} context queries, providing results..."
+                                    )
+
+                                # Append retry tool results to the FULL conversation context
+                                followup_retry = f"{retry_prompt}\n\n{retry_with_context}\n\nNow generate the corrected SQL using the exact names from the context query results above."
+
+                                retry_response = self.llm_service.call_llm(
+                                    prompt=followup_retry,
+                                    timeout=timeout,
+                                    temperature=temperature,
+                                    stream=False,
+                                    num_predict=max_tokens,
+                                    num_ctx=context_window,
+                                ).strip()
                         except Exception as retry_exc:
                             if job_id:
                                 self.logger.error(f"[{job_id}] Retry LLM call exception: {retry_exc}")
-                        
+
                         # Try to extract SQL from retry
                         retry_sql = self._extract_sql_query(retry_response)
-                        
+
                         if retry_sql:
                             if job_id:
                                 self.logger.info(f"[{job_id}] Retry produced new SQL, validating...")
                                 self.logger.debug(f"[{job_id}] RETRY SQL: {retry_sql[:500]}")
-                            
+
                             # Validate the new SQL
                             should_reject_retry, retry_reject_reason = should_reject_sql(retry_sql, job_id)
                             if not should_reject_retry:
@@ -5574,27 +5754,27 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                                 # Still failed, give up
                                 if job_id:
                                     self.logger.error(f"[{job_id}] Retry still failed: {retry_reject_reason}")
-                                
+
                                 return {
                                     "success": False,
                                     "question": question,
                                     "error": f"SQL validation failed after retry: {retry_reject_reason}",
                                     "sql_query": retry_sql,
                                     "thinking": retry_response,
-                                    "job_id": job_id
+                                    "job_id": job_id,
                                 }
                         else:
                             # No SQL in retry response
                             if job_id:
                                 self.logger.error(f"[{job_id}] Retry did not produce valid SQL")
-                            
+
                             return {
                                 "success": False,
                                 "question": question,
                                 "error": f"SQL validation failed and retry produced no SQL: {reject_reason}",
                                 "sql_query": sql_query,
                                 "thinking": retry_response,
-                                "job_id": job_id
+                                "job_id": job_id,
                             }
                     else:
                         # Not a schema error, or already tried retry - fail immediately
@@ -5604,9 +5784,9 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                             "error": f"SQL validation failed: {reject_reason}",
                             "sql_query": sql_query,
                             "thinking": ai_response,
-                            "job_id": job_id
+                            "job_id": job_id,
                         }
-                
+
                 # Log validation warnings (non-critical issues)
                 is_valid, issues = validate_sql(sql_query, job_id)
                 if not is_valid:
@@ -5615,14 +5795,14 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                             self.logger.warning(f"[{job_id}] SQL Warning: {issue}")
                         else:
                             self.logger.warning(f"SQL Warning: {issue}")
-                
+
                 # Log column count for monitoring
                 col_count = get_sql_column_count(sql_query)
                 if job_id:
                     self.logger.info(f"[{job_id}] SQL selects {col_count} column(s)")
                 else:
                     self.logger.info(f"SQL selects {col_count} column(s)")
-                
+
                 # Check for potential duplicate risk patterns
                 has_dup_risk, dup_warnings = check_duplicate_risk(sql_query, job_id)
                 if has_dup_risk:
@@ -5631,10 +5811,10 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                             self.logger.info(f"[{job_id}]   Duplicate Risk: {warning}")
                         else:
                             self.logger.info(f"  Duplicate Risk: {warning}")
-                
+
                 # SQL Normalization: Ensure consistency (table names, column aliases)
                 normalized_sql, norm_changes = normalize_sql(sql_query, job_id)
-                if norm_changes['normalized']:
+                if norm_changes["normalized"]:
                     sql_query = normalized_sql
                     if job_id:
                         self.logger.info(f"[{job_id}] SQL normalized ({len(norm_changes['changes'])} changes)")
@@ -5690,34 +5870,36 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                                 self.logger.info(f"[{job_id}] Candidate reason: {advice[idx]}")
                 except Exception:
                     pass
-            
+
             while sql_query and attempt < max_attempts:
                 attempt += 1
                 try:
-                    self._update_progress(f"Executing SQL query (attempt {attempt}/{max_attempts})...", job_id, job_manager)
+                    self._update_progress(
+                        f"Executing SQL query (attempt {attempt}/{max_attempts})...", job_id, job_manager
+                    )
                     if job_id:
                         self.logger.info(f"[{job_id}] Executing SQL (attempt {attempt}/{max_attempts})")
-                    
+
                     # Log in proper format: key="value" with newlines removed and quotes escaped
                     sql_query = self._prepare_sql_for_execution(sql_query, job_id)
-                    clean_sql = sql_query.replace('\n', ' ').replace('"', '\\"')
+                    clean_sql = sql_query.replace("\n", " ").replace('"', '\\"')
                     if job_id:
                         self.logger.info(f'[{job_id}] sql="{clean_sql[:200]}"')
                     else:
                         self.logger.info(f'sql="{clean_sql[:200]}"')
-                    
+
                     sql_result = self.db.run(sql_query)
                     final_answer = f"{_strip_think(ai_response)}\n\n[Query Result]\n{sql_result}"
                     sql_execution_succeeded = True
-                    
+
                     if job_id:
                         self.logger.info(f"[{job_id}] SQL execution successful")
                     else:
                         self.logger.info("SQL execution successful")
-                    
+
                     # Post-query duplicate detection
                     duplicate_info = self._check_result_duplicates(sql_result, job_id)
-                    if duplicate_info['has_duplicates']:
+                    if duplicate_info["has_duplicates"]:
                         if job_id:
                             self.logger.warning(
                                 f"[{job_id}] DUPLICATE DETECTION: {duplicate_info['duplicate_count']} of "
@@ -5730,19 +5912,17 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                                 f"{duplicate_info['total_count']} rows are duplicates "
                                 f"({duplicate_info['duplicate_ratio']:.1%})"
                             )
-                        
-                        if duplicate_info['suspicious']:
+
+                        if duplicate_info["suspicious"]:
                             if job_id:
                                 self.logger.error(
                                     f"[{job_id}]   CRITICAL: >80% duplicates detected - query likely has issues"
                                 )
                             else:
-                                self.logger.error(
-                                    "  CRITICAL: >80% duplicates detected - query likely has issues"
-                                )
-                    
+                                self.logger.error("  CRITICAL: >80% duplicates detected - query likely has issues")
+
                     break  # Success, exit retry loop
-                    
+
                 except Exception as e:
                     error_msg = str(e)
                     last_sql_error = error_msg
@@ -5750,34 +5930,38 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                         self.logger.warning(f"[{job_id}] SQL execution failed (attempt {attempt}): {error_msg}")
                     else:
                         self.logger.warning(f"SQL execution failed (attempt {attempt}): {error_msg}")
-                    
+
                     # Check if we should retry
                     if auto_retry_enabled and attempt < max_attempts:
-                        self._update_progress(f"SQL error detected, generating correction (attempt {attempt+1})...", job_id, job_manager)
-                        
+                        self._update_progress(
+                            f"SQL error detected, generating correction (attempt {attempt + 1})...", job_id, job_manager
+                        )
+
                         # Generate error analysis
                         corrected_response = self._generate_error_analysis(error_msg, sql_query, job_id or "NO-JOB")
-                        
+
                         if corrected_response:
                             if job_id:
                                 self.logger.info(f"[{job_id}] Generated corrected query analysis")
-                            
+
                             # Extract corrected SQL
                             corrected_sql = self._extract_sql_query(corrected_response)
                             if corrected_sql and corrected_sql != sql_query:
                                 sql_query = corrected_sql
                                 if job_id:
                                     self.logger.info(f"[{job_id}] Retrying with corrected SQL")
-                                
+
                                 # IMPORTANT: Re-run normalization on corrected SQL (including DISTINCT injection)
                                 normalized_sql, norm_changes = normalize_sql(sql_query, job_id)
-                                if norm_changes['normalized']:
+                                if norm_changes["normalized"]:
                                     sql_query = normalized_sql
                                     if job_id:
-                                        self.logger.info(f"[{job_id}] Corrected SQL normalized ({len(norm_changes['changes'])} changes)")
-                                
+                                        self.logger.info(
+                                            f"[{job_id}] Corrected SQL normalized ({len(norm_changes['changes'])} changes)"
+                                        )
+
                                 continue  # Retry with corrected (and normalized) SQL
-                        
+
                         # If no correction found or same SQL, fail
                         if job_id:
                             self.logger.error(f"[{job_id}] No corrected SQL generated, failing job")
@@ -5787,7 +5971,7 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                         # No retry or max attempts reached
                         final_answer = ai_response
                         break
-            
+
             # Check if SQL execution failed after all attempts
             if sql_query and not sql_execution_succeeded and last_sql_error:
                 error_message = f"SQL execution failed after {max_attempts} attempts: {last_sql_error}"
@@ -5795,10 +5979,10 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                     self.logger.error(f"[{job_id}] {error_message}")
                 else:
                     self.logger.error(error_message)
-                
+
                 # Stop progress tracking
                 self._query_progress.stop()
-                
+
                 return {
                     "success": False,
                     "question": question,
@@ -5806,68 +5990,69 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                     "job_id": job_id,
                     "thinking": ai_response,
                     "sql_query": sql_query,
-                    "answer": final_answer
+                    "answer": final_answer,
                 }
-            
+
             # Add to history
             from langchain_core.messages import AIMessage, HumanMessage
+
             self.chat_history.append(HumanMessage(content=question))
             self.chat_history.append(AIMessage(content=final_answer))
-            
+
             if job_id:
                 self.logger.info(f"[{job_id}] Query completed - answer: {len(final_answer)} chars")
             else:
                 self.logger.info(f"Query completed - answer: {len(final_answer)} chars")
-            
+
             # Set output tokens and calculate processing time
             self._query_progress.set_output(final_answer)
             elapsed_time = (datetime.now() - self._query_progress.start_time).total_seconds()
-            
+
             # Log and save response with timing info
             self._log_response(question, final_answer, job_id)
-            
+
             # Capture context information for response
             learned_ctx = ""
             if self.learning_enabled and self.query_learner:
                 learned_data = self.query_learner.get_relevant_context(question, max_examples=2)
-                if learned_data.get('relevant_queries'):
+                if learned_data.get("relevant_queries"):
                     learned_ctx = f"Found {len(learned_data['relevant_queries'])} relevant examples"
-            
+
             self._save_response(
-                question, 
-                final_answer, 
-                sql_query or "", 
-                elapsed_time, 
-                job_id, 
+                question,
+                final_answer,
+                sql_query or "",
+                elapsed_time,
+                job_id,
                 job_manager.get_job(job_id).guid if job_id and job_manager else None,
                 format_applied=None,
                 system_prompt=self.system_prompt,  # FULL prompt (not truncated)
                 system_context=self.context_summary,  # FULL context (not truncated)
                 combined_prompt=full_prompt,  # Complete prompt sent to LLM
                 learned_context=learned_ctx,
-                thinking_with_tools=full_thinking_with_tool_calls,  # Include tool calls/responses for web UI
-                request_metadata=request_metadata  # Task 1.28
+                thinking_with_tools="",
+                request_metadata=request_metadata,  # Task 1.28
             )
-            
+
             # Stop progress tracking
             self._query_progress.stop()
-            
+
             # Record successful query for learning (if enabled)
             if self.learning_enabled and self.query_learner and sql_query:
                 try:
                     # Extract tables used from SQL query
                     tables_used = self._extract_tables_from_sql(sql_query)
-                    
+
                     # Record the query
                     self.query_learner.record_query(
                         question=question,
                         sql_query=sql_query,
                         success=True,
-                        thinking=final_answer[:500] if final_answer else None,  # Use answer preview as thinking
+                        thinking=None,
                         tables_used=tables_used,
-                        job_id=job_id
+                        job_id=job_id,
                     )
-                    
+
                     if job_id:
                         self.logger.info(f"[{job_id}] Recorded query for learning")
                 except Exception as e:
@@ -5875,121 +6060,116 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                         self.logger.warning(f"[{job_id}] Failed to record query for learning: {e}")
                     else:
                         self.logger.warning(f"Failed to record query for learning: {e}")
-            
+
             return {
                 "success": True,
                 "question": question,
                 "answer": final_answer,
                 "sql_query": sql_query if sql_query else "",
-                "thinking": full_thinking_with_tool_calls if full_thinking_with_tool_calls else "",
                 "system_prompt": self.system_prompt,
                 "system_context": self.context_summary,
                 "combined_prompt": full_prompt,
-                "job_id": job_id
+                "job_id": job_id,
             }
-            
+
         except Exception as e:
             if job_id:
                 self.logger.error(f"[{job_id}] Query error: {e}")
             else:
                 self.logger.error(f"Query error: {e}")
-            
+
             import traceback
+
             if job_id:
                 self.logger.error(f"[{job_id}] Traceback: {traceback.format_exc()}")
             else:
                 self.logger.error(traceback.format_exc())
-            
+
             # Stop progress tracking on error
             self._query_progress.stop()
-            
-            return {
-                "success": False,
-                "question": question,
-                "error": str(e),
-                "job_id": job_id
-            }
-    
+
+            return {"success": False, "question": question, "error": str(e), "job_id": job_id}
+
     def _extract_sql_query(self, text: str) -> str:
         """Extract SQL query from LLM response - handles various formats"""
         import re
-        
+
         # FIRST: Look for SQL_QUERY: label format (common LLM output)
         # Pattern: SQL_QUERY: SELECT ... ; (with or without newlines)
         # FIXED: Extract only the SELECT statement, ignore any text before it
-        sql_query_label = re.search(r'SQL_QUERY:.*?(SELECT\s+.*?;)', text, re.DOTALL | re.IGNORECASE)
+        sql_query_label = re.search(r"SQL_QUERY:.*?(SELECT\s+.*?;)", text, re.DOTALL | re.IGNORECASE)
         if sql_query_label:
             sql = sql_query_label.group(1).strip()
             # Extra safety: Remove any remaining text before SELECT
-            sql = re.sub(r'^.*?(?=SELECT)', '', sql, flags=re.DOTALL | re.IGNORECASE).strip()
+            sql = re.sub(r"^.*?(?=SELECT)", "", sql, flags=re.DOTALL | re.IGNORECASE).strip()
             return sql
-        
+
         # SECOND: Look for SQL code blocks (most reliable)
         # Match: ```sql\nSQL``` or ```\nSQL``` - FIXED: More precise boundary matching
         # Use non-greedy match and ensure we capture from ``` to ```
         code_block_patterns = [
             # Pattern 1: ```sql at start of line with SQL content
-            r'```sql\s*\n(.*?)```',
+            r"```sql\s*\n(.*?)```",
             # Pattern 2: ``` at start of line with SQL content
-            r'```\s*\n(.*?)```',
+            r"```\s*\n(.*?)```",
             # Pattern 3: Inline ```sql...```
-            r'```sql\s+(.*?)```',
+            r"```sql\s+(.*?)```",
         ]
-        
+
         for pattern in code_block_patterns:
             code_blocks = re.findall(pattern, text, re.DOTALL | re.IGNORECASE)
             if code_blocks:
                 for block in code_blocks:
                     sql = block.strip()
                     # Skip comments at the start of SQL
-                    sql_lines = sql.split('\n')
+                    sql_lines = sql.split("\n")
                     cleaned_lines = []
                     for line in sql_lines:
                         stripped = line.strip()
                         # Skip comment-only lines
-                        if stripped and not stripped.startswith('--'):
+                        if stripped and not stripped.startswith("--"):
                             cleaned_lines.append(line)
-                        elif stripped.startswith('--'):
+                        elif stripped.startswith("--"):
                             # Keep comments inline with SQL
                             if cleaned_lines:  # Only if we've started actual SQL
                                 cleaned_lines.append(line)
-                    
-                    sql = '\n'.join(cleaned_lines).strip()
-                    
+
+                    sql = "\n".join(cleaned_lines).strip()
+
                     # Skip if it's not SQL (check for SELECT, WITH, INSERT, etc.)
-                    if re.search(r'^\s*(SELECT|WITH|INSERT|UPDATE|DELETE|CREATE)', sql, re.IGNORECASE):
-                        if not sql.endswith(';'):
-                            sql += ';'
+                    if re.search(r"^\s*(SELECT|WITH|INSERT|UPDATE|DELETE|CREATE)", sql, re.IGNORECASE):
+                        if not sql.endswith(";"):
+                            sql += ";"
                         return sql
-        
+
         # Second: Look for WITH...AS CTE pattern (Common Table Expressions)
-        with_match = re.search(r'(WITH\s+.*?\s+SELECT\s+.*?;)', text, re.DOTALL | re.IGNORECASE)
+        with_match = re.search(r"(WITH\s+.*?\s+SELECT\s+.*?;)", text, re.DOTALL | re.IGNORECASE)
         if with_match:
             sql = with_match.group(1).strip()
-            if not sql.endswith(';'):
-                sql += ';'
+            if not sql.endswith(";"):
+                sql += ";"
             return sql
-        
+
         # Third: Look for SELECT statements ending with semicolon
         # Match from SELECT keyword to semicolon, but ensure SELECT is at start of line or after whitespace
-        select_match = re.search(r'(?:^|\n)\s*(SELECT\s+.*?;)', text, re.DOTALL | re.IGNORECASE)
+        select_match = re.search(r"(?:^|\n)\s*(SELECT\s+.*?;)", text, re.DOTALL | re.IGNORECASE)
         if select_match:
             sql = select_match.group(1).strip()
             # Clean any leading non-SQL text (like "SQL:" prefix)
-            sql = re.sub(r'^.*?(?=SELECT)', '', sql, flags=re.IGNORECASE).strip()
+            sql = re.sub(r"^.*?(?=SELECT)", "", sql, flags=re.IGNORECASE).strip()
             return sql
-        
+
         # Fourth: Look for SELECT statements without semicolon
         # Ensure SELECT is at start of line or after significant whitespace
-        select_no_semi = re.search(r'(?:^|\n)\s*(SELECT\s+.*?)(?:\n\n|###|\*\*|$)', text, re.DOTALL | re.IGNORECASE)
+        select_no_semi = re.search(r"(?:^|\n)\s*(SELECT\s+.*?)(?:\n\n|###|\*\*|$)", text, re.DOTALL | re.IGNORECASE)
         if select_no_semi:
             sql = select_no_semi.group(1).strip()
             # Clean any leading non-SQL text
-            sql = re.sub(r'^.*?(?=SELECT)', '', sql, flags=re.IGNORECASE).strip()
-            if sql and not sql.endswith(';'):
-                sql += ';'
+            sql = re.sub(r"^.*?(?=SELECT)", "", sql, flags=re.IGNORECASE).strip()
+            if sql and not sql.endswith(";"):
+                sql += ";"
             return sql
-        
+
         return None
 
     # ------------------------------------------------------------------
@@ -6003,56 +6183,58 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
     def _react_query(self, question: str, **kwargs) -> Dict[str, Any]:
         """I2 — ReAct SQL-refinement loop (cloud_dog_agent.ReActLoop)."""
         from src.agent.agent_strategy_runner import run_agent_strategy
+
         return run_agent_strategy(self, "react", question, **kwargs)
 
     def _codeact_query(self, question: str, **kwargs) -> Dict[str, Any]:
         """I3 — CodeAct pandas analysis via Code Runner MCP (cloud_dog_agent.CodeActLoop)."""
         from src.agent.agent_strategy_runner import run_agent_strategy
+
         return run_agent_strategy(self, "codeact", question, **kwargs)
 
     def _rlm_query(self, question: str, **kwargs) -> Dict[str, Any]:
         """I4 — RLM decomposition (cloud_dog_agent.RLMRunner)."""
         from src.agent.agent_strategy_runner import run_agent_strategy
+
         return run_agent_strategy(self, "rlm", question, **kwargs)
 
     def _reflexion_query(self, question: str, **kwargs) -> Dict[str, Any]:
         """I5 — Reflexion self-critique (cloud_dog_agent.ReflexionWrapper)."""
         from src.agent.agent_strategy_runner import run_agent_strategy
+
         return run_agent_strategy(self, "reflexion", question, **kwargs)
 
     def clear_history(self):
         """Clear chat history"""
         self.chat_history = []
         self.logger.info("Chat history cleared")
-    
+
     def get_history(self) -> List[Any]:
         """Get chat history"""
         return self.chat_history.copy()
-    
+
     def get_context_summary(self) -> str:
         """Get context summary"""
         return self._build_context_summary()
-    
+
     def _extract_tables_from_sql(self, sql: str) -> List[str]:
         """Extract table names from SQL query"""
         tables = []
         try:
             # Match FROM and JOIN clauses
             # Pattern: FROM table_name or JOIN table_name
-            patterns = [
-                r'FROM\s+([a-zA-Z_][a-zA-Z0-9_]*)',
-                r'JOIN\s+([a-zA-Z_][a-zA-Z0-9_]*)'
-            ]
-            
+            patterns = [r"FROM\s+([a-zA-Z_][a-zA-Z0-9_]*)", r"JOIN\s+([a-zA-Z_][a-zA-Z0-9_]*)"]
+
             for pattern in patterns:
                 matches = re.findall(pattern, sql, re.IGNORECASE)
                 tables.extend(matches)
-            
+
             # Remove duplicates and return
             return list(set(tables))
         except Exception as e:
             self.logger.warning(f"Failed to extract tables from SQL: {e}")
             return []
+
     def _extract_concepts_from_question(self, question: str) -> List[str]:
         """Extract normalized search concepts from multilingual natural-language questions."""
         try:
@@ -6103,15 +6285,15 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
         except Exception as e:
             self.logger.warning(f"Failed to extract concepts from question: {e}")
             return []
-    
+
     def _check_result_duplicates(self, result_str: str, job_id: Optional[str] = None) -> Dict[str, Any]:
         """
         Check if query results contain duplicate rows
-        
+
         Args:
             result_str: String result from SQL execution
             job_id: Optional job ID for logging
-            
+
         Returns:
             Dict with duplicate analysis:
             {
@@ -6125,27 +6307,39 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
         """
         try:
             import ast
-            
+
             # Try to parse result as Python list of tuples
-            if result_str.startswith('[') and result_str.endswith(']'):
+            if result_str.startswith("[") and result_str.endswith("]"):
                 # Replace Decimal(...) with just the numeric value
                 sanitized_result = re.sub(r"Decimal\('([^']+)'\)", r"'\1'", result_str)
-                
+
                 try:
                     result_data = ast.literal_eval(sanitized_result)
-                    
+
                     if not result_data or not isinstance(result_data, list):
-                        return {'has_duplicates': False, 'suspicious': False, 'duplicate_count': 0, 
-                               'unique_count': 0, 'total_count': 0, 'duplicate_ratio': 0.0}
-                    
+                        return {
+                            "has_duplicates": False,
+                            "suspicious": False,
+                            "duplicate_count": 0,
+                            "unique_count": 0,
+                            "total_count": 0,
+                            "duplicate_ratio": 0.0,
+                        }
+
                     # Count total rows
                     total_count = len(result_data)
-                    
+
                     if total_count < 2:
                         # Can't have duplicates with < 2 rows
-                        return {'has_duplicates': False, 'suspicious': False, 'duplicate_count': 0, 
-                               'unique_count': total_count, 'total_count': total_count, 'duplicate_ratio': 0.0}
-                    
+                        return {
+                            "has_duplicates": False,
+                            "suspicious": False,
+                            "duplicate_count": 0,
+                            "unique_count": total_count,
+                            "total_count": total_count,
+                            "duplicate_ratio": 0.0,
+                        }
+
                     # Convert to set to count unique rows
                     # For tuples, can use set directly
                     # For lists or other types, convert to tuples first
@@ -6158,43 +6352,61 @@ NOW CALL field_details (if not done yet) OR FIX YOUR SQL USING THE CORRECT NAMES
                         else:
                             # Single value
                             hashable_rows.append((row,))
-                    
+
                     unique_rows = set(hashable_rows)
                     unique_count = len(unique_rows)
                     duplicate_count = total_count - unique_count
                     duplicate_ratio = duplicate_count / total_count if total_count > 0 else 0.0
-                    
+
                     has_duplicates = duplicate_ratio > 0.1  # More than 10% duplicates
                     suspicious = duplicate_ratio > 0.8  # More than 80% duplicates
-                    
+
                     return {
-                        'has_duplicates': has_duplicates,
-                        'suspicious': suspicious,
-                        'duplicate_count': duplicate_count,
-                        'unique_count': unique_count,
-                        'total_count': total_count,
-                        'duplicate_ratio': duplicate_ratio
+                        "has_duplicates": has_duplicates,
+                        "suspicious": suspicious,
+                        "duplicate_count": duplicate_count,
+                        "unique_count": unique_count,
+                        "total_count": total_count,
+                        "duplicate_ratio": duplicate_ratio,
                     }
-                    
+
                 except (ValueError, SyntaxError) as e:
                     if job_id:
                         self.logger.debug(f"[{job_id}] Could not parse result for duplicate check: {e}")
-                    return {'has_duplicates': False, 'suspicious': False, 'duplicate_count': 0, 
-                           'unique_count': 0, 'total_count': 0, 'duplicate_ratio': 0.0}
-            
+                    return {
+                        "has_duplicates": False,
+                        "suspicious": False,
+                        "duplicate_count": 0,
+                        "unique_count": 0,
+                        "total_count": 0,
+                        "duplicate_ratio": 0.0,
+                    }
+
             # If not parseable, return no duplicates
-            return {'has_duplicates': False, 'suspicious': False, 'duplicate_count': 0, 
-                   'unique_count': 0, 'total_count': 0, 'duplicate_ratio': 0.0}
-            
+            return {
+                "has_duplicates": False,
+                "suspicious": False,
+                "duplicate_count": 0,
+                "unique_count": 0,
+                "total_count": 0,
+                "duplicate_ratio": 0.0,
+            }
+
         except Exception as e:
             if job_id:
                 self.logger.warning(f"[{job_id}] Error checking for duplicates: {e}")
             else:
                 self.logger.warning(f"Error checking for duplicates: {e}")
-            
-            return {'has_duplicates': False, 'suspicious': False, 'duplicate_count': 0, 
-                   'unique_count': 0, 'total_count': 0, 'duplicate_ratio': 0.0}
-    
+
+            return {
+                "has_duplicates": False,
+                "suspicious": False,
+                "duplicate_count": 0,
+                "unique_count": 0,
+                "total_count": 0,
+                "duplicate_ratio": 0.0,
+            }
+
     def get_context(self) -> Dict[str, Any]:
         """Get full context dictionary"""
         return self.context

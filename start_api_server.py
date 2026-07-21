@@ -30,6 +30,7 @@ Configuration:
 import shutil
 import re
 import json
+import hashlib
 import sys
 import os
 import asyncio
@@ -382,6 +383,17 @@ from cloud_dog_api_kit.auth.dependency import create_auth_dependency
 from cloud_dog_api_kit.errors.exceptions import InternalError
 from cloud_dog_api_kit.lifecycle.hooks import LifecycleHooks
 from cloud_dog_cache import create_cache_router, init_cache_from_config, invalidate_event
+from src.cache import sql_fastpath  # W28C-1722 cache-hit fast path
+
+
+def _fastpath_principal(request):
+    """Resolve (subject_id, roles) for the authenticated principal (post-authz)."""
+    user = getattr(request.state, "user", None)
+    api_key = getattr(request.state, "api_key", None)
+    subject = str(getattr(user, "id", None) or getattr(api_key, "id", None) or "anonymous")
+    raw_roles = getattr(user, "roles", None) or []
+    roles = [getattr(r, "name", None) or str(r) for r in raw_roles]
+    return subject, roles
 from cloud_dog_logging.middleware.fastapi import LoggingMiddleware
 from pydantic import BaseModel
 
@@ -396,6 +408,7 @@ from src.database import DatabaseManager, ContextBuilder
 from src.database.context_builder import REBUILD_CONFIG_FINGERPRINT_KEYS
 from src.llm import LLMManager
 from src.agent import SQLAgent
+from src.agent.cloud_dog_jobs_compat import sanitize_job_result
 from src.agent.job_manager import JobManager, JobStatus
 from src.agent.job_db import JobDB
 
@@ -1069,6 +1082,8 @@ def reload_global_context():
         return None
 job_manager = None
 job_db = None
+_PROFILE_AGENT_CACHE: dict[tuple[int, str], Any] = {}
+_PROFILE_AGENT_CACHE_LOCK = threading.Lock()
 # Set system API key immediately from config to avoid startup races.
 API_KEY = str(config.get("api_server.api_key", "") or "").strip()
 
@@ -2541,6 +2556,13 @@ app = create_app(
     cors_origins=cors_origins,
     timeout_seconds=float(config.get("api_server.request_timeout", 300)),
     register_signal_handlers_on_startup=False,
+    # W28R-3021: the service defines its own /health, /ready, /live, /status routes
+    # (with readiness/context-progress state the AT/IT readiness gates require).
+    # api_kit>=0.14 registers its health router in a way _remove_api_kit_health_routes
+    # can no longer strip after the fact, so its {"status":"ok"} health (no "ready"
+    # field) shadowed the app route and hung every readiness waiter. Disable the
+    # package health routes at source per api_kit's documented contract.
+    enable_health=False,
 )
 _remove_api_kit_health_routes(app)
 init_cache_from_config(config)
@@ -3352,7 +3374,9 @@ def execute_query_in_background(job_id: str, question: str, use_history: bool, j
             logger.warning(f"[{job_id}] Ignoring late query result after terminal state: {terminal_native_status}")
             return
         
-        # Parse and store raw answer components (NO formatting applied at submission)
+        result = sanitize_job_result(result)
+
+        # Parse and store final answer components (NO formatting applied at submission)
         if result.get('success') and result.get('answer'):
             answer = result['answer']
             
@@ -3398,13 +3422,10 @@ def execute_query_in_background(job_id: str, question: str, use_history: bool, j
                         if not thinking:
                             thinking = before_result
             
-            # Store these in result for database persistence (RAW, no formatting)
-            result['thinking'] = thinking
             # Only set sql_query if not already set by agent (e.g., JSON-structured flow)
             if not result.get('sql_query'):
                 result['sql_query'] = sql_query
             result['answer_parsed'] = answer_text
-            result['answer_raw'] = answer  # Store the raw LLM output
             
             # Update response file with RAW answer (formatting will be applied on retrieval)
             if result.get('success'):
@@ -3830,12 +3851,22 @@ async def query(req: QueryRequest, request: Request, _: bool = Depends(verify_ap
     profile_audit: dict | None = None
     if req.profile:
         profile_audit = _resolve_and_authorize_profile(request, req.profile)
-        logger.info(f"Profile-bound query: profile={req.profile} target={profile_audit.get('database_target')} api_key_prefix={profile_audit.get('api_key_prefix')}")
+        logger.info(
+            "Profile-bound query: profile=%s target=%s",
+            req.profile,
+            profile_audit.get("database_target"),
+        )
 
     # CRITICAL: When the server is not ready (startup/context build in progress),
     # return HTTP 503 rather than HTTP 200 with job_id=null.
     if not _promote_fast_cycle_query_readiness() or job_manager is None or agent is None:
         raise HTTPException(status_code=503, detail="Server not ready (initialising). Try again shortly.")
+
+    query_agent = (
+        await asyncio.to_thread(_profile_runtime_agent, req.profile)
+        if req.profile
+        else agent
+    )
 
     try:
         # Extract request metadata
@@ -3847,7 +3878,7 @@ async def query(req: QueryRequest, request: Request, _: bool = Depends(verify_ap
         # strategy surface so callers receive the agent_trace envelope directly.
         if _is_non_simple_agent_strategy(req.agent_strategy):
             result = await asyncio.to_thread(
-                agent.query,
+                query_agent.query,
                 question,
                 req.use_history,
                 request_metadata=request_metadata,
@@ -3867,6 +3898,19 @@ async def query(req: QueryRequest, request: Request, _: bool = Depends(verify_ap
                 "agent_strategy": req.agent_strategy,
             }
 
+        # W28C-1722 cache-hit fast path: before creating/queuing a worker job,
+        # probe for an exact, valid, authorised terminal result. On a hit, return
+        # it immediately WITHOUT creating or consuming a worker job.
+        _fp_subject, _fp_roles = _fastpath_principal(request)
+        _fingerprint = sql_fastpath.build_fingerprint(
+            question=question, use_history=req.use_history, agent_strategy=req.agent_strategy,
+            subject_id=_fp_subject, roles=_fp_roles, profile_name=req.profile, profile_audit=profile_audit)
+        _cached = sql_fastpath.probe(_fingerprint)
+        if _cached is not None:
+            _cached.setdefault("success", True)
+            _cached["cache_hit"] = True
+            return _cached
+
         # Create job for this query (NO format_preference - formatting happens on retrieval)
         job_id = job_manager.create_job(
             question=question,
@@ -3874,6 +3918,7 @@ async def query(req: QueryRequest, request: Request, _: bool = Depends(verify_ap
             use_history=req.use_history,
             request_metadata=request_metadata  # Pass metadata to job
         )
+        sql_fastpath.register(job_id, _fingerprint)
         logger.info(f"[{job_id}] Query endpoint called for: {question[:100]} | Source: {request_metadata['source']} | IP: {request_metadata['client_ip']} | Auth: {request_metadata['auth_method']}")
 
         # Check if we can start the job immediately or if it needs to queue
@@ -3890,7 +3935,7 @@ async def query(req: QueryRequest, request: Request, _: bool = Depends(verify_ap
             question,
             req.use_history,
             job_manager,
-            agent,
+            query_agent,
             logger,
             req.agent_strategy,
             name_prefix="query",
@@ -3954,11 +3999,33 @@ async def query_sync(req: QueryRequest, request: Request, _: bool = Depends(veri
 
     if not _promote_fast_cycle_query_readiness() or job_manager is None or agent is None:
         raise HTTPException(status_code=503, detail="Server not ready (initialising). Try again shortly.")
+
+    profile_audit: dict | None = None
+    if req.profile:
+        profile_audit = _resolve_and_authorize_profile(request, req.profile)
+    query_agent = (
+        await asyncio.to_thread(_profile_runtime_agent, req.profile)
+        if req.profile
+        else agent
+    )
     
     try:
         # Extract request metadata
         request_metadata = extract_request_metadata(request, source="api_direct")
+        if profile_audit:
+            request_metadata["profile"] = profile_audit
         
+        # W28C-1722 cache-hit fast path (same chokepoint as /query).
+        _fp_subject, _fp_roles = _fastpath_principal(request)
+        _fingerprint = sql_fastpath.build_fingerprint(
+            question=question, use_history=req.use_history, agent_strategy=req.agent_strategy,
+            subject_id=_fp_subject, roles=_fp_roles, profile_name=req.profile, profile_audit=profile_audit)
+        _cached = sql_fastpath.probe(_fingerprint)
+        if _cached is not None:
+            _cached.setdefault("success", True)
+            _cached["cache_hit"] = True
+            return _cached
+
         # Create job for this query (NO format_preference - formatting happens on retrieval)
         job_id = job_manager.create_job(
             question=question,
@@ -3966,6 +4033,7 @@ async def query_sync(req: QueryRequest, request: Request, _: bool = Depends(veri
             use_history=req.use_history,
             request_metadata=request_metadata  # Pass metadata to job
         )
+        sql_fastpath.register(job_id, _fingerprint)
         logger.info(f"[{job_id}] Sync query endpoint called for: {question[:100]} | Source: {request_metadata['source']} | IP: {request_metadata['client_ip']} | Auth: {request_metadata['auth_method']}")
         
         # Start query execution via the job manager so the job module owns the launcher path.
@@ -3976,7 +4044,7 @@ async def query_sync(req: QueryRequest, request: Request, _: bool = Depends(veri
             question,
             req.use_history,
             job_manager,
-            agent,
+            query_agent,
             logger,
             req.agent_strategy,
             name_prefix="query-sync",
@@ -3996,7 +4064,7 @@ async def query_sync(req: QueryRequest, request: Request, _: bool = Depends(veri
                     answer = result.get('answer', '')
                     
                     # Return RAW answer (formatting can be applied via /jobs/{job_id}/result?format=X)
-                    return {
+                    response = {
                         "success": True,
                         "question": question,
                         "answer": answer,
@@ -4005,8 +4073,11 @@ async def query_sync(req: QueryRequest, request: Request, _: bool = Depends(veri
                         "status": job.status.value,
                         "processing_time_seconds": job.elapsed_seconds
                     }
+                    if profile_audit:
+                        response["profile_audit"] = profile_audit
+                    return response
                 else:
-                    return {
+                    response = {
                         "success": False,
                         "question": question,
                         "error": job.error or "Query failed",
@@ -4014,6 +4085,9 @@ async def query_sync(req: QueryRequest, request: Request, _: bool = Depends(veri
                         "guid": job.guid,
                         "status": job.status.value
                     }
+                    if profile_audit:
+                        response["profile_audit"] = profile_audit
+                    return response
             
             await asyncio.sleep(1)  # Check every second without blocking the event loop
         
@@ -4635,6 +4709,104 @@ def _resolve_and_authorize_profile(request: Request, profile_name: str) -> dict:
         "read_only": profile.read_only,
         "api_key_prefix": api_key_prefix,
     }
+
+
+def _profile_runtime_agent(profile_name: str):
+    """Return a database/context-bound agent for an authorised profile.
+
+    Profile connection details remain in the supported profile store and are
+    never copied into job metadata, logs, or public audit responses.
+    """
+    pm = globals().get("profile_manager")
+    if pm is None:
+        raise HTTPException(status_code=503, detail="Profile manager not available")
+    profile = pm.get_profile_by_name(profile_name)
+    if profile is None:
+        raise HTTPException(status_code=404, detail=f"Profile not found: {profile_name}")
+
+    connection_uri = str(profile.connection_uri or "").strip()
+    if not connection_uri:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Profile runtime database is not configured: {profile_name}",
+        )
+    if not profile.read_only:
+        raise HTTPException(status_code=403, detail="Profile-bound runtime must be read-only")
+
+    fingerprint = hashlib.sha256(connection_uri.encode()).hexdigest()
+    cache_key = (int(profile.id), fingerprint)
+    with _PROFILE_AGENT_CACHE_LOCK:
+        cached = _PROFILE_AGENT_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+        profile_db = DatabaseManager(connection_uri, logger)
+        if not profile_db.connect():
+            raise HTTPException(status_code=503, detail="Profile runtime database is unavailable")
+        try:
+            schemas = profile_db.get_all_schemas()
+            allowed = {str(name).strip().lower() for name in (profile.allowed_tables or []) if str(name).strip()}
+            tables = []
+            for table_name, schema in sorted((schemas or {}).items()):
+                if allowed and str(table_name).lower() not in allowed:
+                    continue
+                columns = {}
+                for column in (schema or {}).get("columns", []) or []:
+                    name = str((column or {}).get("name") or "").strip()
+                    if name:
+                        columns[name] = {
+                            "type": str((column or {}).get("type") or "unknown"),
+                            "nullable": bool((column or {}).get("nullable", True)),
+                        }
+                tables.append(
+                    {
+                        "name": str(table_name),
+                        "enabled": True,
+                        "schema": {"columns": columns},
+                        "primary_keys": (schema or {}).get("primary_keys", {}).get("constrained_columns", []),
+                        "foreign_keys": (schema or {}).get("foreign_keys", []),
+                    }
+                )
+            profile_context = {
+                "database": {"dialect": profile_db.get_dialect()},
+                "table_count": len(tables),
+                "tables": tables,
+                "skeleton_only": True,
+                "build_in_progress": False,
+            }
+        finally:
+            try:
+                profile_db.close()
+            except Exception:
+                pass
+
+        if not tables:
+            raise HTTPException(status_code=503, detail="Profile runtime database has no permitted tables")
+
+        runtime_config = get_config()
+        top_k = runtime_config.get("agent.top_k", 10)
+        system_prompt = runtime_config.get("agent.system_prompt", "You are a helpful database assistant.")
+        system_prompt = system_prompt.replace("{sql_dialect}", str(profile_context["database"]["dialect"]).upper())
+        system_prompt = system_prompt.replace("{top_k}", str(top_k))
+        profile_agent = SQLAgent(
+            llm=llm_client,
+            db_uri=connection_uri,
+            context=profile_context,
+            system_prompt=system_prompt,
+            top_k=top_k,
+            logger=logger,
+            config=runtime_config,
+        )
+        if not profile_agent.initialize():
+            raise HTTPException(status_code=503, detail="Profile runtime agent failed to initialise")
+
+        # A profile update changes the fingerprint and naturally creates a new
+        # entry. Remove any older entry for the same profile without exposing
+        # its connection material.
+        for old_key in [key for key in _PROFILE_AGENT_CACHE if key[0] == int(profile.id)]:
+            _PROFILE_AGENT_CACHE.pop(old_key, None)
+        _PROFILE_AGENT_CACHE[cache_key] = profile_agent
+        return profile_agent
 
 
 def _publish_config_change(request: Request, *, action: str, resource_type: str, resource_id: Any, details: Optional[dict] = None) -> None:
@@ -9959,7 +10131,7 @@ async def get_job(job_id: str, _: bool = Depends(verify_api_key)):
     Get status and details of a specific job by ID or GUID.
     
     Retrieves comprehensive information about a job including status, question, SQL query
-    (if generated), answer (if completed), thinking process, processing time, and request
+    (if generated), answer (if completed), processing time, and request
     metadata. This is the primary endpoint for checking query progress and retrieving results.
     
     **Parameters:**
@@ -9970,7 +10142,6 @@ async def get_job(job_id: str, _: bool = Depends(verify_api_key)):
     - Original question
     - Generated SQL query (if available)
     - Answer with results (if completed)
-    - Thinking process from LLM
     - Processing time and timestamps
     - Error information (if failed)
     - Request metadata (source, IP, authentication)
@@ -10037,7 +10208,6 @@ async def get_job_result_formatted(job_id: str, format: str = "json", _: bool = 
         "result": formatted_answer,
         "question": job_dict.get('question', ''),
         "sql_query": job_dict.get('sql_query', ''),
-        "thinking": job_dict.get('thinking', '')
     }
 
 @app.delete("/jobs/{job_id}")

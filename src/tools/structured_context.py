@@ -100,7 +100,8 @@ class StructuredContextTool:
     
     def __init__(self, logger: Optional[AppLogger] = None,
                  search_config: Optional[Dict[str, Any]] = None, config: Optional[Dict[str, Any]] = None,
-                 context_file: Optional[str] = None):
+                 context_file: Optional[str] = None,
+                 context_data: Optional[Dict[str, Any]] = None):
         """
         Initialize Structured Context Tool
 
@@ -111,7 +112,7 @@ class StructuredContextTool:
             context_file: Optional explicit context.json path (used by tests/tools)
         """
         self.logger = logger or get_logger(__name__)
-        self.context_data = None
+        self.context_data = context_data
         self.context_file = str(context_file).strip() if context_file else None
 
         # Search configuration
@@ -137,7 +138,8 @@ class StructuredContextTool:
             except Exception as e:
                 self.logger.warning(f"Could not initialize MeasurementTermsManager: {e}")
 
-        self.load_context()
+        if context_data is None:
+            self.load_context()
     def stem_word(self, word: str) -> str:
         """Apply stemming to a single word"""
         if not self.stemming_enabled or not self.stemmer:
@@ -726,7 +728,17 @@ Your response (JSON array only):"""
         # Add fuzzy match warnings if present
         if fuzzy_match_warnings:
             structured['fuzzy_match_warnings'] = fuzzy_match_warnings
-        
+
+        # Add temporal FILTER warning: single-table latest/first-period queries (incl. ranking/top-N,
+        # where ORDER BY+LIMIT alone silently spans all periods). The model follows ⚠️ tool warnings.
+        if temporal_keys:
+            tkey = temporal_keys[0]
+            structured['temporal_filter_warning'] = (
+                f"⚠️ TEMPORAL: '{table_name}' holds multiple {tkey} values. For latest/most-recent/current, add "
+                f"WHERE {tkey} = (SELECT MAX({tkey}) FROM {table_name}); for first/earliest/oldest use MIN({tkey}). "
+                f"REQUIRED for ranking/top-N/bottom-N too — ORDER BY/LIMIT does NOT restrict to one {tkey}."
+            )
+
         return structured
     
     def _find_lookup_tables_for_tables(self, found_tables: List[Dict]) -> List[str]:
@@ -1370,7 +1382,8 @@ def get_structured_context_for_query(search_terms: List[str],
                                      exclude_tables: set = None, top_k_tables: int = 5,
                                      field_limit: int = 15, logger: Optional[AppLogger] = None,
                                      search_config: Optional[Dict[str, Any]] = None,
-                                     config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                                     config: Optional[Dict[str, Any]] = None,
+                                     context_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     Get structured context for a query with multiple search terms.
     Now supports morphological matching via stemming.
@@ -1389,7 +1402,12 @@ def get_structured_context_for_query(search_terms: List[str],
     if exclude_tables is None:
         exclude_tables = set()
     
-    tool = StructuredContextTool(logger=logger, search_config=search_config, config=config)
+    tool = StructuredContextTool(
+        logger=logger,
+        search_config=search_config,
+        config=config,
+        context_data=context_data,
+    )
     
     # Search for each term and aggregate results
     all_tables = {}

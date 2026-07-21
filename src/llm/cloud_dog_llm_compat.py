@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import queue
 import ssl
 import threading
@@ -25,16 +24,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
-
-from cloud_dog_llm import LLMRequest, LLMResponse, Message, SessionContext, get_llm_client
-from cloud_dog_llm.config.models import ProviderConfig
-from cloud_dog_llm.domain.enums import EventType
-from cloud_dog_llm.domain.errors import InvalidRequestError, ProviderUnavailableError
-from cloud_dog_llm.domain.models import LLMEvent
-from cloud_dog_llm.providers.ollama import OllamaAdapter
-from cloud_dog_llm.providers.openai_compat import OpenAICompatAdapter
-from cloud_dog_llm.providers.registry import ProviderRegistry
+from cloud_dog_llm import LLMRequest, Message, SessionContext, get_llm_client
 from cloud_dog_llm.runtime.client import LLMClient
 
 
@@ -100,6 +90,16 @@ def build_cloud_dog_llm_config(
         "timeout_seconds": timeout_value,
     }
 
+    if provider == "openrouter":
+        referer = str(config_get(config, "llm.openrouter.http_referer", "") or "").strip()
+        title = str(config_get(config, "llm.openrouter.x_title", "") or "").strip()
+        if referer or title:
+            provider_cfg["extra_headers"] = {
+                key: value
+                for key, value in (("HTTP-Referer", referer), ("X-Title", title))
+                if value
+            }
+
     return {
         "llm": {"default_provider": provider},
         "providers": {provider: provider_cfg},
@@ -107,15 +107,9 @@ def build_cloud_dog_llm_config(
 
 
 def build_httpx_verify_value(ignore_tls: bool) -> bool | ssl.SSLContext:
-    """
-    Build an explicit TLS verify object for httpx.
-
-    Passing `verify=True` lets httpx create its own default SSL context, which
-    trips a recursion bug on this runtime. Build the context ourselves instead.
-    """
+    """Build explicit TLS verification for non-inference lifecycle endpoints."""
     if bool(ignore_tls):
         return False
-
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = True
     context.verify_mode = ssl.CERT_REQUIRED
@@ -237,200 +231,12 @@ def create_sync_invoke_adapter(config: Any) -> SyncLLMInvokeAdapter:
     client_config = build_cloud_dog_llm_config(config)
     provider_id = str(client_config["llm"]["default_provider"])
     provider_raw = dict(client_config["providers"][provider_id])
-    provider_cfg = ProviderConfig(
+    runtime_client = get_llm_client(client_config)
+    return SyncLLMInvokeAdapter(
+        runtime_client,
         provider_id=provider_id,
-        base_url=str(provider_raw["base_url"]),
         model=str(provider_raw["model"]),
-        api_key=str(provider_raw.get("api_key", "")),
-        timeout_seconds=float(provider_raw.get("timeout_seconds", 300.0)),
-        extra_headers=provider_raw.get("extra_headers"),
     )
-
-    ignore_tls = bool(config_get(config, "llm.ignore_tls", False))
-    connect_timeout = float(config_get(config, "llm.connect_timeout", 10.0) or 10.0)
-    timeout = httpx.Timeout(float(provider_cfg.timeout_seconds), connect=connect_timeout)
-    client = httpx.AsyncClient(timeout=timeout, verify=build_httpx_verify_value(ignore_tls))
-
-    providers = ProviderRegistry()
-    if provider_id == "ollama":
-        adapter = OllamaAdapter(provider_cfg, client=client)
-    else:
-        adapter = OpenAICompatAdapter(provider_cfg, client=client)
-    providers.register(provider_id, adapter)
-    runtime_client = LLMClient(provider_registry=providers, default_provider_id=provider_id)
-    return SyncLLMInvokeAdapter(runtime_client, provider_id=provider_id, model=provider_cfg.model)
-
-
-def _split_system_and_prompt(messages: list[Message]) -> tuple[str | None, str]:
-    system_parts: list[str] = []
-    prompt_parts: list[str] = []
-    for message in messages:
-        text = message.content if isinstance(message.content, str) else str(message.content)
-        if message.role == "system":
-            system_parts.append(text)
-        else:
-            prompt_parts.append(text)
-    prompt = "\n\n".join([part for part in prompt_parts if part]).strip()
-    system_prompt = "\n\n".join([part for part in system_parts if part]).strip() or None
-    return system_prompt, prompt
-
-
-def _extract_json_object_text(raw_text: Any) -> str | None:
-    text = str(raw_text or "").strip()
-    if not text:
-        return None
-
-    candidates = [text]
-    if "```" in text:
-        for part in text.split("```"):
-            candidate = part.strip()
-            if not candidate:
-                continue
-            if candidate.lower().startswith("json"):
-                candidate = candidate[4:].strip()
-            candidates.append(candidate)
-
-    first = text.find("{")
-    last = text.rfind("}")
-    if first >= 0 and last > first:
-        candidates.append(text[first:last + 1])
-
-    seen: set[str] = set()
-    for candidate in candidates:
-        current = str(candidate or "").strip()
-        if not current or current in seen:
-            continue
-        seen.add(current)
-        try:
-            parsed = json.loads(current)
-        except Exception:
-            continue
-        if isinstance(parsed, dict):
-            return current
-    return None
-
-
-class SQLAgentOllamaAdapter(OllamaAdapter):
-    """Ollama adapter preserving sql-agent generate/think/json-mode semantics."""
-
-    def __init__(self, config: ProviderConfig, *, verify_ssl: bool = True, client: httpx.AsyncClient | None = None) -> None:
-        timeout = client.timeout if client is not None else httpx.Timeout(config.timeout_seconds)
-        async_client = client or httpx.AsyncClient(timeout=timeout, verify=verify_ssl)
-        super().__init__(config, client=async_client)
-
-    async def invoke(self, request: LLMRequest) -> LLMResponse:
-        model = request.model or self.config.model
-        system_prompt, prompt = _split_system_and_prompt(request.messages)
-        options = dict(request.params)
-        think_value = options.pop("think", None)
-        format_value = options.pop("format", None)
-        if request.temperature is not None and "temperature" not in options:
-            options["temperature"] = float(request.temperature)
-        if request.max_tokens is not None and "num_predict" not in options:
-            options["num_predict"] = int(request.max_tokens)
-
-        body: dict[str, Any] = {
-            "model": model,
-            "prompt": prompt,
-            "stream": False,
-            "options": options,
-        }
-        if system_prompt:
-            body["system"] = system_prompt
-        if think_value is not None:
-            body["think"] = think_value
-        if format_value is not None and str(format_value).strip():
-            body["format"] = format_value
-
-        try:
-            resp = await self._client.post(f"{self.config.base_url.rstrip('/')}/api/generate", json=body)
-        except httpx.HTTPError as exc:
-            raise ProviderUnavailableError(str(exc)) from exc
-
-        if resp.status_code >= 400:
-            raise InvalidRequestError(f"Ollama generate failed with {resp.status_code}")
-
-        data = resp.json()
-        content = str(data.get("response") or "")
-        if not content:
-            thinking = str(data.get("thinking") or "")
-            extracted = _extract_json_object_text(thinking)
-            if extracted:
-                content = extracted
-            elif str(format_value or "").strip().lower() != "json":
-                content = thinking
-
-        return LLMResponse(
-            request_id=uuid.uuid4().hex,
-            provider_id=self.config.provider_id,
-            model_id=model,
-            content=content,
-            raw_provider_response=data,
-        )
-
-    async def invoke_stream(self, request: LLMRequest):
-        model = request.model or self.config.model
-        system_prompt, prompt = _split_system_and_prompt(request.messages)
-        options = dict(request.params)
-        think_value = options.pop("think", None)
-        format_value = options.pop("format", None)
-        if request.temperature is not None and "temperature" not in options:
-            options["temperature"] = float(request.temperature)
-        if request.max_tokens is not None and "num_predict" not in options:
-            options["num_predict"] = int(request.max_tokens)
-
-        body: dict[str, Any] = {
-            "model": model,
-            "prompt": prompt,
-            "stream": True,
-            "options": options,
-        }
-        if system_prompt:
-            body["system"] = system_prompt
-        if think_value is not None:
-            body["think"] = think_value
-        if format_value is not None and str(format_value).strip():
-            body["format"] = format_value
-
-        request_id = uuid.uuid4().hex
-        yield LLMEvent(
-            type=EventType.RESPONSE_STARTED,
-            request_id=request_id,
-            provider_id=self.config.provider_id,
-            model_id=model,
-        )
-        use_thinking_fallback = str(format_value or "").strip().lower() == "json"
-        try:
-            async with self._client.stream("POST", f"{self.config.base_url.rstrip('/')}/api/generate", json=body) as resp:
-                if resp.status_code >= 400:
-                    raise InvalidRequestError(f"Ollama stream failed with {resp.status_code}")
-                async for line in resp.aiter_lines():
-                    current = line.strip()
-                    if not current:
-                        continue
-                    try:
-                        data = json.loads(current)
-                    except json.JSONDecodeError:
-                        continue
-                    text = str(data.get("response") or "")
-                    if not text and use_thinking_fallback:
-                        text = str(data.get("thinking") or "")
-                    if text:
-                        yield LLMEvent(
-                            type=EventType.DELTA_TEXT,
-                            request_id=request_id,
-                            provider_id=self.config.provider_id,
-                            model_id=model,
-                            text=text,
-                        )
-        except httpx.HTTPError as exc:
-            raise ProviderUnavailableError(str(exc)) from exc
-        yield LLMEvent(
-            type=EventType.RESPONSE_COMPLETED,
-            request_id=request_id,
-            provider_id=self.config.provider_id,
-            model_id=model,
-        )
 
 
 def create_runtime_client(
@@ -442,7 +248,7 @@ def create_runtime_client(
     connect_timeout: float | None = None,
     ignore_tls: bool = False,
 ) -> tuple[LLMClient, str, str]:
-    """Build a cloud_dog_llm runtime client with sql-agent compatibility adapters."""
+    """Build the shared cloud_dog_llm runtime client without local adapters."""
     client_config = build_cloud_dog_llm_config(
         config,
         provider_override=provider_override,
@@ -451,32 +257,8 @@ def create_runtime_client(
     )
     provider_id = str(client_config["llm"]["default_provider"])
     provider_raw = dict(client_config["providers"][provider_id])
-    if provider_id == "openrouter":
-        extra_headers = dict(provider_raw.get("extra_headers") or {})
-        extra_headers.setdefault("HTTP-Referer", "https://example.com")
-        extra_headers.setdefault("X-Title", "Cloud-Dog AI")
-        provider_raw["extra_headers"] = extra_headers
-    provider_cfg = ProviderConfig(
-        provider_id=provider_id,
-        base_url=str(provider_raw["base_url"]),
-        model=str(provider_raw["model"]),
-        api_key=str(provider_raw.get("api_key", "")),
-        timeout_seconds=float(provider_raw.get("timeout_seconds", 300.0)),
-        extra_headers=provider_raw.get("extra_headers"),
-    )
-
-    timeout = httpx.Timeout(float(timeout_seconds or provider_cfg.timeout_seconds), connect=connect_timeout or 10.0)
-    client = httpx.AsyncClient(timeout=timeout, verify=build_httpx_verify_value(ignore_tls))
-
-    providers = ProviderRegistry()
-    if provider_id == "ollama":
-        adapter = SQLAgentOllamaAdapter(
-            provider_cfg,
-            verify_ssl=not bool(ignore_tls),
-            client=client,
-        )
-    else:
-        adapter = OpenAICompatAdapter(provider_cfg, client=client)
-    providers.register(provider_id, adapter)
-    runtime_client = LLMClient(provider_registry=providers, default_provider_id=provider_id)
-    return runtime_client, provider_id, provider_cfg.model
+    if ignore_tls:
+        raise ValueError("llm.ignore_tls is unsupported by the sanctioned shared provider runtime")
+    _ = connect_timeout
+    runtime_client = get_llm_client(client_config)
+    return runtime_client, provider_id, str(provider_raw["model"])

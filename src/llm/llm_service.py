@@ -45,7 +45,7 @@ from cloud_dog_llm.domain.errors import (
     RateLimitError as CloudDogRateLimitError,
     TimeoutError as CloudDogTimeoutError,
 )
-from cloud_dog_llm.domain.models import LLMRequest, Message, SessionContext
+from cloud_dog_llm.domain.models import LLMRequest, Message, ResponseFormat, SessionContext
 
 from src.config.config_manager import ConfigManager
 from src.llm.cloud_dog_llm_compat import create_runtime_client, iter_async_iterable_sync, run_coro_sync
@@ -55,30 +55,33 @@ from src.utils.platform_storage import ensure_dir, resolve_path, write_json
 
 class LLMServiceError(Exception):
     """Base exception for LLM service errors"""
+
     pass
 
 
 class LLMTimeoutError(LLMServiceError):
     """Raised when LLM call times out"""
+
     pass
 
 
 class LLMConnectionError(LLMServiceError):
     """Raised when connection to LLM fails"""
+
     pass
 
 
 class LLMService:
     """
     Unified LLM service for all LLM interactions
-    
+
     Features:
     - Provider abstraction (Ollama, OpenAI)
     - Consistent timeout handling (connect + read timeouts)
     - Query logging to query_responses/ folder
     - Configuration-driven (no hardcoded values)
     - Streaming support
-    
+
     Usage:
         service = LLMService(config)
         response = service.call_llm(
@@ -87,45 +90,46 @@ class LLMService:
             timeout=60
         )
     """
-    
+
     def __init__(self, config: Union[ConfigManager, Dict[str, Any]], logger: Optional[AppLogger] = None):
         """
         Initialize LLM service
-        
+
         Args:
             config: Configuration manager or dict
             logger: Logger instance
         """
         self.config = config
         self.logger = logger or get_logger(__name__)
-        
+
         # Get configuration
-        self.provider = self._get_config('llm.provider', 'ollama').lower()
-        self.model = self._get_config('llm.model')
-        self.base_url = self._get_config('llm.base_url')
-        self.api_key = self._get_config('llm.key')
-        self.temperature = float(self._get_config('llm.temperature', 0.0))
-        self.top_p = self._coerce_float(self._get_config('llm.top_p'))
-        self.top_k = self._coerce_int(self._get_config('llm.top_k'))
-        self.repeat_penalty = self._coerce_float(self._get_config('llm.repeat_penalty'))
-        self.mirostat = self._coerce_int(self._get_config('llm.mirostat'))
-        self.mirostat_tau = self._coerce_float(self._get_config('llm.mirostat_tau'))
-        self.mirostat_eta = self._coerce_float(self._get_config('llm.mirostat_eta'))
-        self.seed = self._coerce_int(self._get_config('llm.seed'))
-        self.format = self._get_config('llm.format')
-        self.think = self._parse_optional_bool(self._get_config('llm.think'))
-        raw_context_window = self._get_config('llm.context_window', None)
+        self.provider = self._get_config("llm.provider", "ollama").lower()
+        self.model = self._get_config("llm.model")
+        self.base_url = self._get_config("llm.base_url")
+        self.api_key = self._get_config("llm.key")
+        self.temperature = float(self._get_config("llm.temperature", 0.0))
+        self.top_p = self._coerce_float(self._get_config("llm.top_p"))
+        self.top_k = self._coerce_int(self._get_config("llm.top_k"))
+        self.repeat_penalty = self._coerce_float(self._get_config("llm.repeat_penalty"))
+        self.mirostat = self._coerce_int(self._get_config("llm.mirostat"))
+        self.mirostat_tau = self._coerce_float(self._get_config("llm.mirostat_tau"))
+        self.mirostat_eta = self._coerce_float(self._get_config("llm.mirostat_eta"))
+        self.seed = self._coerce_int(self._get_config("llm.seed"))
+        self.format = self._get_config("llm.format")
+        self.think = self._parse_optional_bool(self._get_config("llm.think"))
+        self.think_budget = self._coerce_int(self._get_config("llm.think_budget"))
+        raw_context_window = self._get_config("llm.context_window", None)
         if raw_context_window is None:
-            raw_context_window = self._get_config('llm.num_ctx', 32768)
+            raw_context_window = self._get_config("llm.num_ctx", 32768)
         self.context_window = int(raw_context_window)
-        raw_max_tokens = self._get_config('llm.max_tokens', None)
+        raw_max_tokens = self._get_config("llm.max_tokens", None)
         if raw_max_tokens is None:
-            raw_max_tokens = self._get_config('llm.num_predict', 32768)
+            raw_max_tokens = self._get_config("llm.num_predict", 32768)
         self.max_tokens = int(raw_max_tokens)
-        self.ignore_tls = bool(self._get_config('llm.ignore_tls', False))
-        self.retry_count = int(self._get_config('llm.retry_count', 3))
-        self.retry_delay = float(self._get_config('llm.retry_delay', 2))
-        self.stop = self._parse_stop(self._get_config('llm.stop'))
+        self.ignore_tls = bool(self._get_config("llm.ignore_tls", False))
+        self.retry_count = int(self._get_config("llm.retry_count", 3))
+        self.retry_delay = float(self._get_config("llm.retry_delay", 2))
+        self.stop = self._parse_stop(self._get_config("llm.stop"))
 
         # If TLS verification is explicitly disabled (self-signed/local certs), suppress noisy warnings.
         if self.ignore_tls:
@@ -135,23 +139,26 @@ class LLMService:
                 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
             except Exception:
                 pass
-        
+
         # Query responses folder
-        self.query_responses_folder = self._get_config('cache.query_responses_folder', 'query_responses')
+        self.query_responses_folder = self._get_config("cache.query_responses_folder", "query_responses")
         self.query_responses_folder = ensure_dir(str(self.query_responses_folder))
-        
+
         # Validate configuration
         if not self.model:
             raise ValueError("LLM model not configured - must set CLOUD_DOG__LLM__MODEL or llm.model in config")
         if not self.base_url:
-            raise ValueError("LLM base_url not configured - must set CLOUD_DOG__LLM__BASE_URL or llm.base_url in config")
-        
+            raise ValueError(
+                "LLM base_url not configured - must set CLOUD_DOG__LLM__BASE_URL or llm.base_url in config"
+            )
+
         # Initialize Ollama manager for model loading (Ollama only)
         self.ollama_manager = None
-        if self.provider == 'ollama':
+        if self.provider == "ollama":
             try:
                 self.ollama_manager = OllamaManager(
                     base_url=self.base_url,
+                    api_key=self.api_key,
                     logger=self.logger,
                     verify_ssl=not bool(self.ignore_tls),
                 )
@@ -167,12 +174,12 @@ class LLMService:
     def _ensure_model_loaded(self, model_name: Optional[str] = None) -> bool:
         """
         Ensure the model is loaded in Ollama before making calls
-        
+
         Returns:
             True if model is loaded, False otherwise
         """
         # Only for Ollama provider
-        if self.provider != 'ollama':
+        if self.provider != "ollama":
             return True
 
         effective_model = str(model_name or self.model or "").strip()
@@ -187,21 +194,21 @@ class LLMService:
             self._model_load_attempted = True
             self._model_loaded = True
             return True
-        
+
         # Check if OllamaManager is initialized
         if not self.ollama_manager:
             self.logger.warning("OllamaManager not initialized - skipping model load check")
             return True
-        
+
         try:
             self._model_load_attempted = True
             self.logger.info(f"Ensuring model '{effective_model}' is loaded in Ollama...")
             model_loaded = self.ollama_manager.ensure_model_loaded(
                 model_name=effective_model,
                 auto_pull=False,  # Don't auto-pull, just check
-                max_wait=60
+                max_wait=60,
             )
-            
+
             if model_loaded:
                 self._loaded_models.add(effective_model)
                 self._model_loaded = True
@@ -209,15 +216,15 @@ class LLMService:
             else:
                 self._model_loaded = False
                 self.logger.error(f" Model '{effective_model}' is not available")
-            
+
             return model_loaded
-            
+
         except Exception as e:
             self._model_load_attempted = True
             self._model_loaded = False
             self.logger.error(f"Error checking model availability: {e}")
             return False
-    
+
     def _get_config(self, key: str, default: Any = None) -> Any:
         """
         Get configuration value through the platform configuration loader.
@@ -228,14 +235,14 @@ class LLMService:
         3) Provided default
         """
         # 1) Explicit config object values
-        if hasattr(self.config, 'get'):
+        if hasattr(self.config, "get"):
             value = self.config.get(key)
             if value is not None:
                 return value
 
         # 2) Explicit dict values
         if isinstance(self.config, dict):
-            keys = key.split('.')
+            keys = key.split(".")
             value = self.config
             for k in keys:
                 if isinstance(value, dict) and k in value:
@@ -293,7 +300,7 @@ class LLMService:
         if text in ("false", "0", "no", "off"):
             return False
         return None
-    
+
     def call_llm(
         self,
         prompt: str,
@@ -304,11 +311,11 @@ class LLMService:
         stream: bool = False,
         model: Optional[str] = None,
         provider: Optional[str] = None,
-        **kwargs
+        **kwargs,
     ) -> Union[str, Iterator[str]]:
         """
         Call LLM with unified interface
-        
+
         Args:
             prompt: User prompt
             system_prompt: System prompt (optional)
@@ -319,10 +326,10 @@ class LLMService:
             model: Model override (uses config default if not provided)
             provider: Provider override (uses config default if not provided)
             **kwargs: Additional provider-specific parameters
-        
+
         Returns:
             Response text (str) or iterator of response chunks (if stream=True)
-        
+
         Raises:
             LLMTimeoutError: If call times out
             LLMConnectionError: If connection fails
@@ -334,7 +341,7 @@ class LLMService:
 
         # CRITICAL: Ensure Ollama model availability using the effective model,
         # including any per-call override.
-        if provider == 'ollama' and model == self.model:
+        if provider == "ollama" and model == self.model:
             if not self._ensure_model_loaded(model_name=model):
                 raise LLMConnectionError(f"Model '{model}' is not available in Ollama")
 
@@ -384,7 +391,9 @@ class LLMService:
             except Exception as e:
                 duration = time.time() - start_time
                 last_error = e
-                self._log_query(request_id, provider, model, prompt, system_prompt, None, duration, kwargs, error=str(e))
+                self._log_query(
+                    request_id, provider, model, prompt, system_prompt, None, duration, kwargs, error=str(e)
+                )
                 self.logger.error(f"[{request_id}] LLM call failed after {duration:.2f}s: {e}")
 
                 if attempt >= max_attempts:
@@ -399,7 +408,29 @@ class LLMService:
         # Unreachable, but keep type-checkers happy.
         raise last_error or LLMServiceError("LLM call failed")
 
-    def _build_request_params(self, provider: str, temperature: float, kwargs: Dict[str, Any]) -> tuple[dict[str, Any], Optional[int]]:
+    @staticmethod
+    def _normalize_structured_schema(schema: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
+        """Normalise a structured-output JSON schema and report whether it constrains the shape.
+
+        A schema with no declared ``properties`` and no ``required`` is an UNCONSTRAINED object.
+        cloud_dog_llm's ``StructuredSchema`` derives ``allow_extra_keys`` from ``additionalProperties``
+        (default False) and validates the payload against the (here empty) allowed-key set, so a bare
+        ``{"type": "object"}`` under strict validation rejects EVERY key the model returns
+        ("Unexpected keys: ..."). Since f52754f enabled strict structured validation this broke all
+        ``format=json`` calls that ship no explicit ``json_schema`` (e.g. the field-analysis prompt),
+        killing the NL query path. For unconstrained schemas we mark ``additionalProperties: True`` so
+        extra keys validate; constrained schemas (real structured-SQL callers, which declare properties)
+        are returned unchanged and keep strict enforcement. Returns ``(schema, constrained)``.
+        """
+        schema = dict(schema)
+        constrained = bool(schema.get("properties")) or bool(schema.get("required"))
+        if not constrained and "additionalProperties" not in schema:
+            schema["additionalProperties"] = True
+        return schema, constrained
+
+    def _build_request_params(
+        self, provider: str, temperature: float, kwargs: Dict[str, Any]
+    ) -> tuple[dict[str, Any], Optional[int]]:
         params: Dict[str, Any] = {}
         requested_max_tokens = kwargs.get("max_tokens")
         if requested_max_tokens is None:
@@ -427,14 +458,6 @@ class LLMService:
         if provider == "ollama":
             params["num_ctx"] = int(kwargs.get("num_ctx", self.context_window))
             params["num_predict"] = int(kwargs.get("num_predict", requested_max_tokens))
-            think_value = self.think
-            if "think" in kwargs:
-                think_value = self._parse_optional_bool(kwargs.get("think"))
-            if think_value is not None:
-                params["think"] = think_value
-            format_value = kwargs.get("format", self.format)
-            if format_value is not None and str(format_value).strip():
-                params["format"] = format_value
 
         stop_sequences = None
         if "stop" in kwargs:
@@ -444,8 +467,25 @@ class LLMService:
         if stop_sequences:
             params["stop"] = stop_sequences
 
+        typed_or_promoted = {
+            "defer_structured_validation",
+            "format",
+            "json_schema",
+            "response_format_name",
+            "response_format_strict",
+            "think",
+            "think_budget",
+            "include_reasoning",
+            "tools",
+            "tool_choice",
+            "max_tokens",
+            "num_predict",
+            "num_ctx",
+        }
         for key, value in kwargs.items():
             if value is None:
+                continue
+            if key in typed_or_promoted:
                 continue
             params[key] = value
 
@@ -465,18 +505,43 @@ class LLMService:
         request_id: str,
         **kwargs,
     ) -> Union[str, Iterator[str]]:
-        if provider == 'ollama' and model == self.model:
+        if provider == "ollama" and model == self.model:
             if not self._ensure_model_loaded(model_name=model):
                 raise LLMConnectionError(f"Model '{model}' is not available in Ollama")
 
         params, requested_max_tokens = self._build_request_params(provider, temperature, kwargs)
+        think = self.think
+        if "think" in kwargs:
+            think = self._parse_optional_bool(kwargs.get("think"))
+        think_budget = self._coerce_int(kwargs.get("think_budget", self.think_budget))
+        format_value = kwargs.get("format", self.format)
+        response_format = None
+        if isinstance(format_value, dict):
+            schema = format_value
+        elif str(format_value or "").strip().lower() in {"json", "json_schema"}:
+            schema = kwargs.get("json_schema") or {"type": "object"}
+        else:
+            schema = None
+        if schema is not None:
+            schema, _constrained = self._normalize_structured_schema(schema)
+            response_format = ResponseFormat(
+                name=str(kwargs.get("response_format_name") or "sql_agent_response"),
+                json_schema=schema,
+                strict=bool(kwargs.get("response_format_strict", True)) and _constrained,
+            )
         client, provider_id, resolved_model = create_runtime_client(
             self.config,
             provider_override=provider,
             model_override=model,
             timeout_seconds=float(timeout),
             connect_timeout=float(connect_timeout),
-            ignore_tls=bool(self.ignore_tls),
+            # W28C-1722 regression fix: the sanctioned shared provider runtime
+            # ALWAYS uses proper TLS (it rejects ignore_tls by design, f52754f).
+            # Proper-TLS reachability to the internal LLM is verified (the corporate
+            # CA is trusted in the runtime image), so a stale operator
+            # CLOUD_DOG__LLM__IGNORE_TLS=true env must never break the sanctioned
+            # path. Never bypass TLS here.
+            ignore_tls=False,
         )
 
         messages = []
@@ -490,6 +555,12 @@ class LLMService:
             temperature=temperature,
             max_tokens=requested_max_tokens,
             stream=stream,
+            think=think,
+            think_budget=think_budget,
+            include_reasoning=False,
+            response_format=response_format,
+            tools=list(kwargs.get("tools") or []),
+            tool_choice=kwargs.get("tool_choice"),
             params=params,
         )
         session = SessionContext(session_id=request_id, correlation_id=request_id)
@@ -510,6 +581,9 @@ class LLMService:
         effective_timeout = max(float(timeout), float(connect_timeout)) + 5.0
         try:
             response = run_coro_sync(client.chat(request, session), timeout_seconds=effective_timeout)
+            defer_structured_validation = bool(kwargs.get("defer_structured_validation", False))
+            if response_format is not None and response.structured_error and not defer_structured_validation:
+                raise LLMServiceError(f"Structured output validation failed: {response.structured_error}")
             text = str(response.content or "")
             if not text:
                 raise LLMServiceError("Empty response from LLM")
@@ -568,7 +642,7 @@ class LLMService:
         """Generate unique request ID"""
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         return f"LLM-{timestamp}"
-    
+
     def _log_query(
         self,
         request_id: str,
@@ -579,11 +653,11 @@ class LLMService:
         response: Optional[str],
         duration: float,
         kwargs: Dict[str, Any],
-        error: Optional[str] = None
+        error: Optional[str] = None,
     ):
         """
         Log query to query_responses/ folder
-        
+
         Args:
             request_id: Request ID
             provider: Provider name
@@ -596,6 +670,8 @@ class LLMService:
             error: Error message (if any)
         """
         try:
+            redact_unvalidated_response = bool(kwargs.get("defer_structured_validation", False))
+            persisted_response = None if redact_unvalidated_response else response
             log_data = {
                 "request_id": request_id,
                 "timestamp": datetime.now().isoformat(),
@@ -607,17 +683,18 @@ class LLMService:
                     "temperature": self.temperature,
                     "context_window": self.context_window,
                     "max_tokens": self.max_tokens,
-                    "kwargs": kwargs
+                    "kwargs": kwargs,
                 },
                 "response": {
-                    "text": response,
+                    "text": persisted_response,
                     "length": len(response) if response else 0,
-                    "duration_seconds": round(duration, 2)
+                    "redacted": redact_unvalidated_response,
+                    "duration_seconds": round(duration, 2),
                 },
                 "error": error,
-                "status": "error" if error else "success"
+                "status": "error" if error else "success",
             }
-            
+
             # Write to file
             def _safe_filename_component(value: Any, max_len: int = 120) -> str:
                 s = str(value or "")
@@ -634,9 +711,9 @@ class LLMService:
             filename = f"{request_id}_{safe_provider}_{safe_model}.json"
             filepath = resolve_path(filename, base=str(self.query_responses_folder))
             write_json(filepath, log_data)
-            
+
             self.logger.debug(f"Logged query to {filepath}")
-        
+
         except Exception as e:
             self.logger.warning(f"Failed to log query: {e}")
 
@@ -647,18 +724,18 @@ def call_llm(
     config: Union[ConfigManager, Dict[str, Any]],
     system_prompt: Optional[str] = None,
     timeout: int = 360,
-    **kwargs
+    **kwargs,
 ) -> str:
     """
     Convenience function for simple LLM calls
-    
+
     Args:
         prompt: User prompt
         config: Configuration manager or dict
         system_prompt: System prompt (optional)
         timeout: Timeout in seconds
         **kwargs: Additional parameters
-    
+
     Returns:
         Response text
     """

@@ -26,7 +26,7 @@ Role: SQL generation expert
 Task: Convert natural language to SQL
 Tools: query_database_context, field_details
 Database: {sql_dialect}
-Output: SQL query, thinking process, answer
+Output: SQL query and answer; private provider reasoning is never exposed
 ```
 
 **When Used:**
@@ -465,4 +465,3 @@ grep "TOOL CALL" logs/api_server.log
 **Last Updated:** November 3, 2025  
 **Prompt Version:** 1.0RC8  
 **Maintainer:** Cloud-dog / Viewdeck Engineering Limited
-

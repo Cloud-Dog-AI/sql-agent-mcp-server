@@ -45,6 +45,41 @@ _SQLITE_FILE_URL_PREFIX = _SQLITE_URL_PREFIX + "/"
 _SQLITE_DRIVER_URL_PREFIX = f"{_SQLITE_DRIVER_SCHEME}://"
 _DEFAULT_PLATFORM_QUEUE_NAME = "default"
 _DEFAULT_JOB_BACKOFF_SECONDS = 5
+_PRIVATE_RESULT_KEYS = {
+    "thinking",
+    "thinking_preview",
+    "reasoning",
+    "reasoning_content",
+    "reasoning_details",
+    "chain_of_thought",
+    "system_prompt",
+    "system_context",
+    "combined_prompt",
+    "raw_provider_response",
+    "raw_response",
+    "agent_trace",
+}
+_PRIVATE_REASONING_BLOCK_RE = re.compile(
+    r"<(?:think(?:ing)?|reasoning)>.*?(?:</(?:think(?:ing)?|reasoning)>|$)",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def sanitize_job_result(value: Any) -> Any:
+    """Remove private reasoning from in-memory, persisted, and retrieved job results."""
+    if isinstance(value, dict):
+        return {
+            key: sanitize_job_result(item)
+            for key, item in value.items()
+            if str(key).lower() not in _PRIVATE_RESULT_KEYS
+        }
+    if isinstance(value, list):
+        return [sanitize_job_result(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(sanitize_job_result(item) for item in value)
+    if isinstance(value, str):
+        return _PRIVATE_REASONING_BLOCK_RE.sub("", value).strip()
+    return value
 
 
 def _job_status_value(name: str, default: Optional[str] = None) -> str:
@@ -369,7 +404,7 @@ class SQLAgentJobState:
     def set_result(self, result: dict[str, Any]) -> None:
         """Mark the in-memory job as completed."""
         with self.lock:
-            self.result = result
+            self.result = sanitize_job_result(result)
             self.status = LegacyJobStatus.COMPLETED
             self.native_status = PlatformJobStatus.SUCCEEDED.value
             self.end_time = _utcnow()
@@ -425,7 +460,6 @@ class SQLAgentJobState:
 
             answer = None
             sql_query = None
-            thinking = None
             input_tokens = None
             output_tokens = None
             recommendations = None
@@ -434,7 +468,6 @@ class SQLAgentJobState:
             if self.result and isinstance(self.result, dict):
                 answer = self.result.get("answer")
                 sql_query = self.result.get("sql_query")
-                thinking = self.result.get("thinking")
                 input_tokens = self.result.get("input_tokens")
                 output_tokens = self.result.get("output_tokens")
                 recommendations = self.result.get("recommendations")
@@ -464,7 +497,6 @@ class SQLAgentJobState:
                 "processing_time_seconds": duration,
                 "answer": answer,
                 "sql_query": sql_query,
-                "thinking": thinking,
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "format_preference": self.format_preference,
@@ -895,9 +927,14 @@ class CloudDogJobsStore:
             meta = json.loads(meta)
 
         result_json = payload.get("result_json")
+        if isinstance(result_json, str) and result_json.strip():
+            try:
+                result_json = json.dumps(sanitize_job_result(json.loads(result_json)), default=str)
+            except (TypeError, ValueError):
+                result_json = None
         status = _native_to_legacy(str(row.get("status") or ""), payload)
 
-        return {
+        return sanitize_job_result({
             "app_id": int(meta.get("app_id") or self.app_id),
             "job_id": row.get("job_id"),
             "job_type": row.get("job_type") or "sql_query",
@@ -943,7 +980,7 @@ class CloudDogJobsStore:
             "correlation_id": meta.get("correlation_id"),
             "trace_id": meta.get("trace_id"),
             "version": payload.get("version", 0),
-        }
+        })
 
     def create_job(
         self,
@@ -1111,11 +1148,12 @@ class CloudDogJobsStore:
 
     def complete_job(self, job_id: str, result: dict[str, Any]) -> bool:
         """Persist a successful job result."""
+        result = sanitize_job_result(result)
         payload_updates = {
-            "system_prompt": result.get("system_prompt", ""),
-            "system_context": result.get("system_context", ""),
-            "combined_prompt": result.get("combined_prompt", ""),
-            "thinking": result.get("thinking", ""),
+            "system_prompt": "",
+            "system_context": "",
+            "combined_prompt": "",
+            "thinking": "",
             "sql_query": result.get("sql_query", ""),
             "answer": result.get("answer", ""),
             "result_json": json.dumps(result, default=str),
@@ -1144,12 +1182,12 @@ class CloudDogJobsStore:
 
     def dead_letter_job(self, job_id: str, error: str, result: Optional[dict[str, Any]] = None) -> bool:
         """Persist a terminal dead-letter state after retries are exhausted."""
-        result = result or {}
+        result = sanitize_job_result(result or {})
         payload_updates = {
-            "system_prompt": result.get("system_prompt", ""),
-            "system_context": result.get("system_context", ""),
-            "combined_prompt": result.get("combined_prompt", ""),
-            "thinking": result.get("thinking", ""),
+            "system_prompt": "",
+            "system_context": "",
+            "combined_prompt": "",
+            "thinking": "",
             "sql_query": result.get("sql_query", ""),
             "answer": result.get("answer", ""),
             "result_json": json.dumps(result, default=str) if result else None,
@@ -1174,12 +1212,13 @@ class CloudDogJobsStore:
 
     def timeout_job(self, job_id: str, error: str, result: Optional[dict[str, Any]] = None) -> bool:
         """Persist a timeout state."""
-        result = result or {}
+        result = sanitize_job_result(result or {})
+        error = sanitize_job_result(error)
         payload_updates = {
-            "system_prompt": result.get("system_prompt", ""),
-            "system_context": result.get("system_context", ""),
-            "combined_prompt": result.get("combined_prompt", ""),
-            "thinking": result.get("thinking", ""),
+            "system_prompt": "",
+            "system_context": "",
+            "combined_prompt": "",
+            "thinking": "",
             "sql_query": result.get("sql_query", ""),
             "answer": result.get("answer", ""),
             "result_json": json.dumps(result, default=str) if result else None,
@@ -1219,6 +1258,7 @@ class CloudDogJobsStore:
 
     def fail_job(self, job_id: str, error: str, result: Optional[dict[str, Any]] = None) -> bool:
         """Persist a failed, cancelled, timeout, or dead-lettered job."""
+        error = sanitize_job_result(error)
         lowered = str(error or "").lower()
         if "cancel" in lowered:
             return self._transition_job(
@@ -1235,12 +1275,12 @@ class CloudDogJobsStore:
         if "after" in lowered and "attempt" in lowered:
             return self.dead_letter_job(job_id, error, result)
 
-        result = result or {}
+        result = sanitize_job_result(result or {})
         payload_updates = {
-            "system_prompt": result.get("system_prompt", ""),
-            "system_context": result.get("system_context", ""),
-            "combined_prompt": result.get("combined_prompt", ""),
-            "thinking": result.get("thinking", ""),
+            "system_prompt": "",
+            "system_context": "",
+            "combined_prompt": "",
+            "thinking": "",
             "sql_query": result.get("sql_query", ""),
             "answer": result.get("answer", ""),
             "result_json": json.dumps(result, default=str) if result else None,
@@ -1835,8 +1875,10 @@ class CloudDogJobsRuntime:
             if self.job_db:
                 self.job_db.update_job_progress(job_id, message, native_status=_STATUS_BLOCKED)
 
-    def timeout_job(self, job_id: str, error: str) -> bool:
+    def timeout_job(self, job_id: str, error: str, result: Optional[dict[str, Any]] = None) -> bool:
         """Mark a job as timed out."""
+        error = sanitize_job_result(error)
+        result = sanitize_job_result(result) if result else None
         with self.lock:
             job = self.get_job(job_id)
             if job is None or job.is_terminal():
@@ -1844,6 +1886,8 @@ class CloudDogJobsRuntime:
             job.status = LegacyJobStatus.FAILED
             job.native_status = PlatformJobStatus.TIMEOUT.value
             job.error = error
+            if result:
+                job.result = result
             job.end_time = _utcnow()
             self._record_transition(
                 job,
@@ -1857,7 +1901,7 @@ class CloudDogJobsRuntime:
             if job_id in self.queue:
                 self.queue.remove(job_id)
             if self.job_db:
-                self.job_db.timeout_job(job_id, error)
+                self.job_db.timeout_job(job_id, error, result)
             self._release_resources(job_id)
             self.logger.info("[%s] Job timed out: %s", job_id, error)
             return True
@@ -1906,6 +1950,7 @@ class CloudDogJobsRuntime:
 
     def complete_job(self, job_id: str, result: dict[str, Any]):
         """Mark a job as completed."""
+        result = sanitize_job_result(result)
         with self.lock:
             if job_id not in self.jobs:
                 return
@@ -1932,9 +1977,18 @@ class CloudDogJobsRuntime:
                 self.job_db.complete_job(job_id, result)
             self._release_resources(job_id)
             self.logger.info("[%s] Job completed successfully (duration: %.2fs)", job_id, duration)
+        # W28C-1722: populate the terminal-result cache for a fast-path-registered job.
+        try:
+            from src.cache import sql_fastpath
+
+            sql_fastpath.populate_on_complete(job_id, result)
+        except Exception:
+            pass
 
     def fail_job(self, job_id: str, error: str, result: Optional[dict[str, Any]] = None):
         """Mark a job as failed, timed out, cancelled, or dead-lettered."""
+        error = sanitize_job_result(error)
+        result = sanitize_job_result(result) if result else None
         with self.lock:
             if job_id not in self.jobs:
                 return
@@ -1962,6 +2016,7 @@ class CloudDogJobsRuntime:
             job.error = error
             job.end_time = _utcnow()
             if result:
+                result = sanitize_job_result(result)
                 job.result = result
             self._record_transition(
                 job,
@@ -2088,7 +2143,6 @@ class CloudDogJobsRuntime:
         result = {
             "answer": f"W28A-692 deterministic lifecycle proof outcome={outcome} type={job_type}",
             "sql_query": "select 1 as w28a_692_lifecycle_proof",
-            "thinking": "Source-backed W28A-692 lifecycle evidence generated through CloudDogJobsRuntime.",
             "data": [{"outcome": outcome, "job_type": job_type, "label": label_text}],
             "input_tokens": 1,
             "output_tokens": 1,

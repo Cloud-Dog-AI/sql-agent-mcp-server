@@ -14,4 +14,10 @@
 
 """SQL Agent MCP Server - Natural Language Database Interface"""
 
+# W28R-3021: enforce the project-local Python 3.13 runtime contract at package
+# import so the service fails closed on an out-of-contract interpreter.
+from .runtime_contract import enforce_runtime as _enforce_runtime
+
+_enforce_runtime()
+
 __version__ = "1.0.0"

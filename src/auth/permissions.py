@@ -122,7 +122,6 @@ def _is_system_string_user(user: object) -> bool:
 
 def _role_names_from_groups(groups: List[str]) -> set[str]:
     roles: set[str] = set()
-    unknown_non_empty_group = False
     for group in groups:
         raw = str(group or "").strip().lower().replace("_", "-")
         if not raw:
@@ -143,19 +142,19 @@ def _role_names_from_groups(groups: List[str]) -> set[str]:
             "member",
             "developer",
             "data-steward",
+            "default",
             READ_ONLY_ROLE,
             "analyst",
             "auditor",
         }:
-            roles.add(flat)
-        else:
-            unknown_non_empty_group = True
+            # The persisted legacy "default" group is the established
+            # read-write operator baseline. Keep that explicit compatibility
+            # alias without extending the grant to arbitrary group names.
+            roles.add(READ_WRITE_ROLE if raw == "default" else flat)
     roles.discard(ADMIN_ROLE)
-    if unknown_non_empty_group and not roles:
-        # Legacy direct-API keys/users used arbitrary runtime groups as the
-        # "can use the SQL agent" grant. Keep that API contract while the WebUI
-        # flat-role session path still fail-closes unknown roles to read-only.
-        roles.add(READ_WRITE_ROLE)
+    # Unknown groups are tenant/resource membership labels, not SQL-agent
+    # roles. They must never acquire an execution role by merely being
+    # non-empty; only the explicit role catalogue above grants permissions.
     return roles
 
 

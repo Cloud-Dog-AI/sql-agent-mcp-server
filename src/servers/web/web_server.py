@@ -966,7 +966,7 @@ class WebServer:
         extra: Dict[str, str] = {"X-Request-Source": "webui"}
         override_key = (override_key or "").strip()
         client_key = override_key or self.mcp_proxy_api_key
-        if self.mcp_require_client_api_key or override_key:
+        if client_key:
             extra[self.mcp_client_api_key_header or "X-API-Key"] = client_key
         if username:
             extra["X-Request-User"] = str(username)
@@ -1001,6 +1001,8 @@ class WebServer:
     ):
         """Proxy request to the A2A sidecar HTTP surface."""
         extra: Dict[str, str] = {"X-Request-Source": "webui"}
+        if self.a2a_proxy_api_key:
+            extra[self.a2a_client_api_key_header or "X-API-Key"] = self.a2a_proxy_api_key
         if username:
             extra["X-Request-User"] = str(username)
         request_id = get_request_id()
@@ -1679,10 +1681,10 @@ class WebServer:
 
         @self.app.get("/web/api/a2a/ws/.well-known/agent.json")
         @self.app.get("/web/api/a2a/.well-known/agent.json")
-        async def browser_a2a_agent_card():
-            """Browser-prefixed A2A agent card — no auth required."""
+        async def browser_a2a_agent_card(username: str = Depends(_require_auth)):
+            """Browser-prefixed authenticated A2A agent card."""
             try:
-                return await self._proxy_a2a_request("/.well-known/agent.json", username="anonymous")
+                return await self._proxy_a2a_request("/.well-known/agent.json", username=username)
             except Exception:
                 return {"name": "sql-agent", "skills": []}
 

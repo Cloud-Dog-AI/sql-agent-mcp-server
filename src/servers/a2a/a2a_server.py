@@ -392,7 +392,7 @@ class A2AServer:
         self.request_timeout = float(config.get("a2a_server.request_timeout", 480))
         self.require_client_api_key = bool(config.get("a2a_server.require_client_api_key", True))
         self.client_api_key_header = str(config.get("a2a_server.client_api_key_header") or "").strip()
-        if self.require_client_api_key and not self.client_api_key_header:
+        if not self.client_api_key_header:
             raise RuntimeError("a2a_server.client_api_key_header must be configured")
         self.config_event_file = _event_path(config)
         self.poll_interval_seconds = max(0.1, float(config.get("a2a_server.poll_interval_seconds", 0.5)))
@@ -665,7 +665,7 @@ class A2AServer:
 
             try:
                 client_key = str(websocket.headers.get(self.client_api_key_header) or "").strip()
-                if self.require_client_api_key and not client_key:
+                if not client_key:
                     await websocket.close(code=4401, reason="Authentication required")
                     return
                 allowed, close_code, reason = self._authorize_a2a_client_key(
@@ -958,8 +958,6 @@ class A2AServer:
         return db_uri
 
     def _init_idam_managers(self) -> None:
-        if not self.require_client_api_key:
-            return
         db_uri = self._normalised_db_uri()
         self.user_db = ServiceDatabase(db_uri)
         password_manager = PasswordManager(self.config)
@@ -985,8 +983,6 @@ class A2AServer:
         return user, api_key
 
     def _authorize_a2a_client_key(self, client_key: str, permission: Permission) -> tuple[bool, int, str]:
-        if not self.require_client_api_key:
-            return True, 1000, "OK"
         user, api_key = self._actor_for_client_key(client_key)
         if not user or not api_key:
             return False, 4401, "Invalid API key"
@@ -995,15 +991,12 @@ class A2AServer:
         return True, 1000, "OK"
 
     def _install_idam_http_auth(self) -> None:
-        if not self.require_client_api_key:
-            return
         if self.api_key_manager is None:
             raise RuntimeError("A2A IDAM API-key manager unavailable")
 
         public_paths = {
             "/health",
             "/a2a/health",
-            "/.well-known/agent.json",
             "/openapi.json",
             "/docs",
             "/ready",

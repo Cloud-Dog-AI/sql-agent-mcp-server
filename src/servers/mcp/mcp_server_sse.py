@@ -1449,7 +1449,7 @@ class MCPServerSSE:
         if self._idam_user_manager is None:
             raise RuntimeError("IDAM user manager unavailable for MCP authorisation")
 
-        skip_paths = {"/health", "/sse", "/docs", "/openapi.json"}
+        skip_paths = {"/health", "/docs", "/openapi.json"}
 
         @app.middleware("http")
         async def _idam_mcp_rbac(request: Request, call_next):
@@ -1542,33 +1542,46 @@ class MCPServerSSE:
             return response
 
     def _install_direct_transport_gate(self, app: FastAPI) -> None:
-        """Default-deny direct browser/anonymous MCP writes on public transports."""
-        protected_paths = {self.base_path or "/mcp", "/messages", "/"}
-        skip_paths = {"/health", "/sse", "/docs", "/openapi.json", "/mcp/tools"}
+        """Authenticate every MCP transport/discovery route before body parsing."""
+        protected_paths = {
+            self.base_path or "/mcp",
+            "/messages",
+            "/message",
+            "/sse",
+            "/",
+            "/mcp/tools",
+        }
 
         @app.middleware("http")
         async def _direct_transport_gate(request: Request, call_next):
             path = str(request.url.path or "")
-            if request.method != "POST" or path in skip_paths or path not in protected_paths:
+            if path not in protected_paths:
                 return await call_next(request)
-            if not self.require_client_api_key and path in {"/messages", "/"}:
-                return await call_next(request)
-            has_api_credential = bool(
-                _normalise_forwarded_actor_key(
-                    request.headers.get(self.client_api_key_header),
-                    client_header_name=self.client_api_key_header,
-                )
-                or _normalise_forwarded_actor_key(
-                    request.headers.get("X-Client-API-Key"),
-                    client_header_name=self.client_api_key_header,
-                )
-                or _normalise_forwarded_actor_key(
-                    request.headers.get("X-API-Key"),
-                    client_header_name=self.client_api_key_header,
-                )
-                or str(request.headers.get("Authorization") or "").strip().lower().startswith("bearer ")
+            client_key = _normalise_forwarded_actor_key(
+                request.headers.get(self.client_api_key_header),
+                client_header_name=self.client_api_key_header,
+            ) or _normalise_forwarded_actor_key(
+                request.headers.get("X-Client-API-Key"),
+                client_header_name=self.client_api_key_header,
+            ) or _normalise_forwarded_actor_key(
+                request.headers.get("X-API-Key"),
+                client_header_name=self.client_api_key_header,
             )
-            if has_api_credential:
+            bearer = str(request.headers.get("Authorization") or "").strip()
+            if not client_key and bearer.lower().startswith("bearer "):
+                client_key = bearer.split(" ", 1)[1].strip()
+            if not client_key:
+                return JSONResponse(status_code=401, content={"detail": "Authentication required"})
+            if self._idam_api_key_manager is None or self._idam_user_manager is None:
+                return JSONResponse(status_code=401, content={"detail": "Authentication unavailable"})
+            api_key = self._idam_api_key_manager.verify_api_key(client_key)
+            user = self._idam_user_manager.get_user_by_id(int(api_key.user_id)) if api_key else None
+            if not user or not api_key:
+                return JSONResponse(status_code=401, content={"detail": "Invalid API key"})
+            if not has_permission(user, api_key, Permission.SQL_READ):
+                return JSONResponse(status_code=403, content={"detail": "Permission denied: sql.read"})
+
+            if request.method in {"POST", "PUT", "PATCH"}:
                 body = await request.body()
                 try:
                     payload = json.loads(body.decode("utf-8")) if body else {}
@@ -1577,52 +1590,34 @@ class MCPServerSSE:
                 if isinstance(payload, dict) and payload.get("method") == "tools/call":
                     params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
                     tool_name = str(params.get("name") or "")
-                    if tool_name.startswith("admin_") and self._idam_api_key_manager and self._idam_user_manager:
-                        client_key = _normalise_forwarded_actor_key(
-                            request.headers.get(self.client_api_key_header),
-                            client_header_name=self.client_api_key_header,
-                        ) or _normalise_forwarded_actor_key(
-                            request.headers.get("X-Client-API-Key"),
-                            client_header_name=self.client_api_key_header,
-                        ) or _normalise_forwarded_actor_key(
-                            request.headers.get("X-API-Key"),
-                            client_header_name=self.client_api_key_header,
+                    if tool_name.startswith("admin_") and not getattr(user, "is_system_admin", False):
+                        return JSONResponse(
+                            status_code=403,
+                            content={
+                                "jsonrpc": "2.0",
+                                "id": payload.get("id"),
+                                "error": {"code": -32003, "message": "Forbidden: admin role required"},
+                            },
                         )
-                        bearer = str(request.headers.get("Authorization") or "").strip()
-                        if not client_key and bearer.lower().startswith("bearer "):
-                            client_key = bearer.split(" ", 1)[1].strip()
-                        api_key = self._idam_api_key_manager.verify_api_key(client_key or "")
-                        user = self._idam_user_manager.get_user_by_id(int(api_key.user_id)) if api_key else None
-                        if not user or not getattr(user, "is_system_admin", False):
-                            return JSONResponse(
-                                status_code=403,
-                                content={
-                                    "jsonrpc": "2.0",
-                                    "id": payload.get("id"),
-                                    "error": {"code": -32003, "message": "Forbidden: admin role required"},
-                                },
-                            )
 
                 async def _receive():
                     return {"type": "http.request", "body": body, "more_body": False}
 
                 request = Request(request.scope, _receive)
-                return await call_next(request)
-            if request.cookies.get("session_id"):
-                return JSONResponse(
-                    status_code=403,
-                    content={"detail": "read-only role: write operations are not permitted"},
-                )
-            return JSONResponse(status_code=401, content={"detail": "Authentication required"})
+            request.state.sql_agent_user = user
+            request.state.sql_agent_api_key = api_key
+            return await call_next(request)
 
     def _build_app(self) -> FastAPI:
         app = FastAPI(
             title="sql-agent-mcp",
             version=self._resolved_version(),
         )
-        self._install_auth_middleware(app)
-        self._install_direct_transport_gate(app)
         self._install_messages_compat_middleware(app)
+        self._install_auth_middleware(app)
+        # Install last so this gate is outermost and wins before compatibility
+        # middleware can decode malformed/unauthenticated request bodies.
+        self._install_direct_transport_gate(app)
         self._install_health_router(app)
 
         # Explicit 405 on GET /messages to preserve pre-migration behaviour.

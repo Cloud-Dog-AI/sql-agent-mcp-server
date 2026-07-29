@@ -1047,7 +1047,10 @@ agent:
   # Retries only when model returns invalid JSON payloads (e.g. {}).
   json_sql_generation_contract_retries: 1
   json_sql_generation_contract_retry_temperature: 0.0
-  json_discovery_max_tool_calls: 4
+  # W28A-868-R18: 4 blocked two-country comparison queries (AT1.2), which
+  # legitimately need country x metric discovery terms. 8 bounds cost while
+  # letting the comparison use case complete.
+  json_discovery_max_tool_calls: 8
 
   # Model-scoped query-flow overrides (opt-in by llm.model key normalised to snake_case).
   # Example: qwen3.5:9b -> qwen3_5_9b

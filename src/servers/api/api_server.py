@@ -1287,7 +1287,7 @@ class APIServer:
         }
 
         @self.app.get("/.well-known/agent.json")
-        async def agent_card():
+        async def agent_card(_: bool = Depends(self.verify_api_key)):
             from fastapi.responses import JSONResponse
             return JSONResponse(_card)
 
